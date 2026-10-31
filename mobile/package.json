@@ -16,7 +16,7 @@
     "@react-navigation/bottom-tabs": "^6.5.20",
     "@react-navigation/native": "^6.1.18",
     "@react-navigation/native-stack": "^6.9.26",
-    "axios": "^1.13.2",
+    "axios": "^1.21.0",
     "fast-xml-parser": "^5.9.3",
     "i18next": "^23.16.8",
     "react": "18.3.1",
