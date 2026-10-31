@@ -65,18 +65,31 @@ export function parseLrc(lrcText: string): SyncedLyricLine[] {
     return lines.sort((a, b) => a.time - b.time);
 }
 
-export async function fetchLyrics(params: {
+/** `unavailable` means lrclib could not be reached (timeout, network error, 5xx), not that the song has no lyrics. */
+export interface LyricsLookupOutcome {
+    lyrics: LyricsResponse | null;
+    unavailable: boolean;
+}
+
+type LyricsLookupParams = {
     title: string;
     artist: string;
     durationSeconds?: number;
     album?: string;
-}): Promise<LyricsResponse | null> {
+};
+
+export async function fetchLyrics(params: LyricsLookupParams): Promise<LyricsResponse | null> {
+    return (await fetchLyricsWithStatus(params)).lyrics;
+}
+
+/** Like fetchLyrics, but also says whether an empty result was an outage rather than a real miss. */
+export async function fetchLyricsWithStatus(params: LyricsLookupParams): Promise<LyricsLookupOutcome> {
     const title = params.title.trim();
     const artist = params.artist.trim();
     const cacheKey = `${artist.normalize('NFKC').trim()} - ${title.normalize('NFKC').trim()}`.toLocaleLowerCase('en-US');
 
     const cached = readLyricsCache(cacheKey);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) return { lyrics: cached, unavailable: false };
 
     // Search prefetch and the now-playing view often ask for the same song at once.
     const inflight = inflightLyricsLookups.get(cacheKey);
@@ -88,13 +101,13 @@ export async function fetchLyrics(params: {
     return lookup;
 }
 
-const inflightLyricsLookups = new Map<string, Promise<LyricsResponse | null>>();
+const inflightLyricsLookups = new Map<string, Promise<LyricsLookupOutcome>>();
 
 async function lookupLyrics(params: {
     title: string;
     artist: string;
     durationSeconds?: number;
-}, cacheKey: string): Promise<LyricsResponse | null> {
+}, cacheKey: string): Promise<LyricsLookupOutcome> {
     const { title, artist } = params;
     // Only a definite "not found" from lrclib is cached as a miss. Timeouts, network errors
     // and 5xx responses are transient: caching them would hide lyrics for minutes.
@@ -139,7 +152,7 @@ async function lookupLyrics(params: {
 
         if (!res?.data) {
             if (!transientFailure) writeLyricsCache(cacheKey, null);
-            return null;
+            return { lyrics: null, unavailable: transientFailure };
         }
 
         const syncedLyrics = res.data.syncedLyrics;
@@ -162,9 +175,9 @@ async function lookupLyrics(params: {
         };
 
         writeLyricsCache(cacheKey, result);
-        return result;
+        return { lyrics: result, unavailable: false };
     } catch (error) {
         console.warn(`[Lyrics] Failed to fetch lyrics for ${artist} - ${title}:`, error);
-        return null;
+        return { lyrics: null, unavailable: true };
     }
 }

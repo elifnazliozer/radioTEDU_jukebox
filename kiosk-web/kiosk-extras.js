@@ -227,7 +227,7 @@
                 leaders.innerHTML = state.idleData.leaders.slice(0, 3).map((leader, index) => `
                     <li>
                         <span class="idle-rank">${String(index + 1).padStart(2, '0')}</span>
-                        <span class="idle-name">${escapeHtml(leader.display_name)}</span>
+                        <span class="idle-name" lang="${i18n()?.contentLang?.(leader.display_name) ?? ''}">${escapeHtml(leader.display_name)}</span>
                         <span class="idle-score" ${tattrs('idle.score', { points: Math.round(Number(leader.rank_score ?? leader.score ?? 0)) })}>${escapeHtml(tx('idle.score', { points: Math.round(Number(leader.rank_score ?? leader.score ?? 0)) }))}</span>
                     </li>`).join('');
             }

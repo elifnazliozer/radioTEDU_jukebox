@@ -27,11 +27,26 @@ body.controls-visible .logout-btn {
 
 /* ---------- Language toggle (shares the logout button look) ---------- */
 
-/* Language switch: short crossfade of the whole screen (View Transitions API). */
-::view-transition-old(root),
+/* Language switch (View Transitions API). Turkish and English lines wrap differently, so a
+   crossfade shows both layouts on top of each other; fade out, then in, so they never overlap. */
+::view-transition-old(root) {
+    animation: kiosk-lang-out 120ms ease-in both;
+}
+
 ::view-transition-new(root) {
-    animation-duration: 260ms;
-    animation-timing-function: ease;
+    animation: kiosk-lang-in 160ms ease-out 110ms both;
+}
+
+@keyframes kiosk-lang-out {
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes kiosk-lang-in {
+    from {
+        opacity: 0;
+    }
 }
 
 .lang-toggle-btn {
@@ -93,8 +108,8 @@ body.controls-visible .logout-btn {
     height: 22px;
     display: inline-grid;
     place-items: center;
-    background: var(--s-red);
-    color: #fff;
+    background: var(--s-accent);
+    color: var(--s-ink);
     font-size: 12px;
 }
 
@@ -438,7 +453,7 @@ body.controls-visible .logout-btn {
     font-size: clamp(14px, 1.1vw, 18px);
     font-weight: 700;
     letter-spacing: 0.18em;
-    color: var(--s-red-text);
+    color: var(--s-accent);
 }
 
 .idle-steps {
@@ -463,7 +478,7 @@ body.controls-visible .logout-btn {
     font-size: clamp(36px, 3.6vw, 64px);
     font-weight: 700;
     line-height: 1;
-    color: var(--s-red);
+    color: var(--s-accent);
 }
 
 .idle-steps strong {
@@ -630,6 +645,8 @@ body.controls-visible .logout-btn {
     }
 
     .empty-queue {
+        /* style.css reserves 180px, which pushes the card past the bottom of a 720p screen. */
+        min-height: 0;
         gap: 4px;
         margin-top: 8px;
         padding: 14px 16px;
@@ -637,6 +654,53 @@ body.controls-visible .logout-btn {
 
     .empty-queue .material-symbols-rounded {
         font-size: 24px;
+    }
+}
+
+/* Wall TVs (1080p and up): 11–13px labels sized for a desk monitor can't be read from
+   across the room, so the small print steps up. Layout and big type stay as they are. */
+@media (min-width: 1600px) and (min-height: 900px) {
+    .kiosk-label,
+    .kiosk-label .queue-badge,
+    .studio-tag {
+        font-size: 15px;
+    }
+
+    .device-badge,
+    .live-indicator,
+    .connection-badge,
+    .logout-btn {
+        font-size: 14px;
+    }
+
+    .studio-ticker-track > span > span {
+        font-size: 15px;
+    }
+
+    .qr-steps {
+        font-size: 16px;
+    }
+
+    .qr-steps span {
+        width: 26px;
+        height: 26px;
+        font-size: 15px;
+    }
+
+    .qr-code-label {
+        font-size: 15px;
+    }
+
+    .qr-hint .qr-link {
+        font-size: 14px;
+    }
+
+    .idle-tag {
+        font-size: 16px;
+    }
+
+    .kiosk-offline-kicker {
+        font-size: 15px;
     }
 }
 

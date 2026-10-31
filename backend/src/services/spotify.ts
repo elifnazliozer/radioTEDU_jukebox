@@ -893,9 +893,10 @@ export class SpotifyService {
     };
   }
 
-  async searchTracks(query: string, market = 'TR', limit = 20): Promise<SpotifySearchResult> {
+  async searchTracks(query: string, market = 'TR', limit = 20, offset = 0): Promise<SpotifySearchResult> {
     const normalizedLimit = normalizeSpotifySearchLimit(limit);
-    const cacheKey = `${market}|${normalizedLimit}|${query.trim().toLocaleLowerCase('tr-TR')}`;
+    const normalizedOffset = Math.max(0, Math.trunc(Number.isFinite(offset) ? offset : 0));
+    const cacheKey = `${market}|${normalizedLimit}|${normalizedOffset}|${query.trim().toLocaleLowerCase('tr-TR')}`;
     const cached = this.searchCache.get(cacheKey);
     if (cached) return cached;
 
@@ -907,6 +908,7 @@ export class SpotifyService {
         type: 'track',
         market,
         limit: normalizedLimit,
+        ...(normalizedOffset ? { offset: normalizedOffset } : {}),
       },
     });
 

@@ -16,7 +16,7 @@ import { songUpload, songUploadDir, normalizeUploadedSongFilename, validateSongU
 import path from 'path';
 import { buildSongFileUrl, normalizeText } from '../utils/textNormalization';
 import { CatalogSongSearchItem, parseSpotifyPlaylistId, spotifyService, toCatalogSongSearchItem, toContentFilterTrack, upsertSpotifyTrack } from '../services/spotify';
-import { fetchLyrics } from '../services/lyrics';
+import { fetchLyrics, fetchLyricsWithStatus } from '../services/lyrics';
 import { randomBytes } from 'crypto';
 import { generateKioskCredential, generateKioskProvisioningCode, hashKioskSecret, kioskSecretMatches } from '../services/kioskCredentials';
 import { buildAutoplaySelection, buildSystemQueueInsertions, loadEffectiveRadioProfileConfig } from '../services/radioProfiles';
@@ -1355,6 +1355,45 @@ function toStoredCatalogSongSearchItem(song: StoredCatalogSongRow): CatalogSongS
     };
 }
 
+export const SPOTIFY_SEARCH_TARGET_RESULTS = 10;
+export const SPOTIFY_SEARCH_PAGE_SIZE = 10;
+export const SPOTIFY_SEARCH_MAX_PAGES = 6;
+
+/**
+ * Spotify returns at most 10 tracks per request and the content filter drops some of them
+ * (explicit, blocklisted), so keep paging until `target` tracks survive the filter, Spotify
+ * runs out of results, or `maxPages` requests have been made.
+ *
+ * Spotify's paging is loose: some queries ("the", "rap") come back 5 at a time while later
+ * pages still have results, and `total` grows as you page. So the next offset follows what
+ * was actually returned, and only an empty page means the results have run out.
+ */
+export async function collectFilteredSpotifyTracks(params: {
+    searchPage: (offset: number, limit: number) => Promise<{ tracks: ContentFilterTrack[]; total: number }>;
+    filterTracks: (tracks: ContentFilterTrack[]) => Promise<ContentFilterTrack[]>;
+    target?: number;
+    pageSize?: number;
+    maxPages?: number;
+}): Promise<ContentFilterTrack[]> {
+    const target = params.target ?? SPOTIFY_SEARCH_TARGET_RESULTS;
+    const pageSize = params.pageSize ?? SPOTIFY_SEARCH_PAGE_SIZE;
+    const maxPages = params.maxPages ?? SPOTIFY_SEARCH_MAX_PAGES;
+    const kept: ContentFilterTrack[] = [];
+    const seen = new Set<string>();
+
+    let offset = 0;
+    for (let page = 0; page < maxPages && kept.length < target; page += 1) {
+        const { tracks, total } = await params.searchPage(offset, pageSize);
+        if (tracks.length === 0 || total === 0) break;
+        const fresh = tracks.filter((track) => !seen.has(track.spotify_uri));
+        fresh.forEach((track) => seen.add(track.spotify_uri));
+        kept.push(...(await params.filterTracks(fresh)));
+        offset += tracks.length;
+    }
+
+    return kept.slice(0, target);
+}
+
 export function mergeSongCatalogSearchResults(params: {
     spotifyTracks: ContentFilterTrack[];
     localSongs: StoredCatalogSongRow[];
@@ -2624,13 +2663,17 @@ router.get('/songs', async (req: Request, res: Response) => {
 
             let filteredSpotifyTracks: ContentFilterTrack[] = [];
             try {
-                const searchResult = await spotifyService.searchTracks(searchTerm, 'TR', limit);
-                const contentFilterTracks = searchResult.tracks.map(toContentFilterTrack);
                 // Search only runs the instant checks (explicit flag, blocklist). Lyrics lookups take
                 // ~1.5s each, so they are prefetched in the background instead; POST /queue still
                 // runs the full lyrics check and will find them in the cache.
                 const filterService = createDefaultFilterService({ includeLyricsFilter: false });
-                filteredSpotifyTracks = await filterService.filterTracks(contentFilterTracks);
+                filteredSpotifyTracks = await collectFilteredSpotifyTracks({
+                    searchPage: async (pageOffset, pageSize) => {
+                        const searchResult = await spotifyService.searchTracks(searchTerm, 'TR', pageSize, pageOffset);
+                        return { tracks: searchResult.tracks.map(toContentFilterTrack), total: searchResult.total };
+                    },
+                    filterTracks: (tracks) => filterService.filterTracks(tracks),
+                });
                 void prefetchTrackLyrics(filteredSpotifyTracks);
             } catch (spotifyError) {
                 console.error('Spotify search fallback error:', spotifyError);
@@ -3602,11 +3645,13 @@ router.get('/lyrics', async (req: Request, res: Response) => {
     if (!parsedQuery.success) return sendError(res, 'Invalid lyrics query parameters', 400);
     const { title, artist, duration } = parsedQuery.data;
     try {
-        const lyrics = await fetchLyrics({
+        const { lyrics, unavailable } = await fetchLyricsWithStatus({
             title,
             artist,
             durationSeconds: duration,
         });
+        // Clients tell "lrclib is down, try again" apart from "this song has no lyrics".
+        if (unavailable) return sendError(res, 'Lyrics service is unavailable', 503, 'LYRICS_UNAVAILABLE');
         return sendSuccess(res, lyrics, 'Lyrics fetched');
     } catch (error) {
         return sendError(res, 'Failed to fetch lyrics', 500);

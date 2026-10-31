@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeSongCatalogSearchResults } from './jukebox';
+import { collectFilteredSpotifyTracks, mergeSongCatalogSearchResults } from './jukebox';
 import { normalizeSpotifySearchLimit, toCatalogSongSearchItem } from '../services/spotify';
 
 describe('jukebox song catalog search', () => {
@@ -137,5 +137,100 @@ describe('jukebox song catalog search', () => {
     expect(normalizeSpotifySearchLimit(50)).toBe(10);
     expect(normalizeSpotifySearchLimit(5.8)).toBe(5);
     expect(normalizeSpotifySearchLimit(0)).toBe(1);
+  });
+
+  describe('collectFilteredSpotifyTracks', () => {
+    const track = (n: number, explicit = false) => ({
+      spotify_uri: `spotify:track:${n}`,
+      spotify_id: `track-${n}`,
+      title: `Song ${n}`,
+      artist: 'Artist',
+      artist_id: 'artist',
+      album: 'Album',
+      cover_url: '',
+      duration_ms: 180000,
+      explicit,
+    });
+    // 100 results; every track whose number ends in 1-7 is explicit, so 3 of each 10 survive.
+    const catalog = Array.from({ length: 100 }, (_, i) => track(i, i % 10 >= 1 && i % 10 <= 7));
+    const dropExplicit = async (tracks: ReturnType<typeof track>[]) => tracks.filter((t) => !t.explicit);
+
+    it('keeps paging until 10 tracks pass the filter', async () => {
+      const offsets: number[] = [];
+      const result = await collectFilteredSpotifyTracks({
+        searchPage: async (offset, limit) => {
+          offsets.push(offset);
+          return { tracks: catalog.slice(offset, offset + limit), total: catalog.length };
+        },
+        filterTracks: dropExplicit,
+      });
+
+      expect(result).toHaveLength(10);
+      expect(result.every((t) => !t.explicit)).toBe(true);
+      expect(offsets).toEqual([0, 10, 20, 30]);
+    });
+
+    it('stops at the page cap so a mostly explicit search cannot fan out forever', async () => {
+      const allExplicit = Array.from({ length: 100 }, (_, i) => track(i, i !== 0));
+      let calls = 0;
+      const result = await collectFilteredSpotifyTracks({
+        searchPage: async (offset, limit) => {
+          calls += 1;
+          return { tracks: allExplicit.slice(offset, offset + limit), total: allExplicit.length };
+        },
+        filterTracks: dropExplicit,
+        maxPages: 5,
+      });
+
+      expect(calls).toBe(5);
+      expect(result).toHaveLength(1);
+    });
+
+    it('keeps paging when Spotify under-reports the total on early pages', async () => {
+      const offsets: number[] = [];
+      const result = await collectFilteredSpotifyTracks({
+        searchPage: async (offset, limit) => {
+          offsets.push(offset);
+          // Spotify reports total=10 on the first page even though more pages follow.
+          return { tracks: catalog.slice(offset, offset + limit), total: offset + limit };
+        },
+        filterTracks: dropExplicit,
+      });
+
+      expect(result).toHaveLength(10);
+      expect(offsets).toEqual([0, 10, 20, 30]);
+    });
+
+    it('stops when Spotify has no more results', async () => {
+      let calls = 0;
+      const result = await collectFilteredSpotifyTracks({
+        searchPage: async (offset, limit) => {
+          calls += 1;
+          return { tracks: catalog.slice(offset, Math.min(offset + limit, 4)), total: 4 };
+        },
+        filterTracks: async (tracks) => tracks,
+      });
+
+      // The second request comes back empty, which ends the search.
+      expect(calls).toBe(2);
+      expect(result).toHaveLength(4);
+    });
+
+    it('keeps going when Spotify returns short pages, following the returned count', async () => {
+      const offsets: number[] = [];
+      const result = await collectFilteredSpotifyTracks({
+        searchPage: async (offset) => {
+          offsets.push(offset);
+          // Some queries come back 5 at a time even though more results follow.
+          return { tracks: catalog.slice(offset, offset + 5), total: 5 };
+        },
+        filterTracks: dropExplicit,
+      });
+
+      expect(offsets).toEqual([0, 5, 10, 15, 20, 25]);
+      expect(result.map((t) => t.spotify_uri)).toEqual(
+        [0, 8, 9, 10, 18, 19, 20, 28, 29].map((n) => `spotify:track:${n}`),
+      );
+    });
   });
 });

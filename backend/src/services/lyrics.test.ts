@@ -64,3 +64,35 @@ describe('fetchLyrics caching', () => {
         expect(mockedGet).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('fetchLyricsWithStatus', () => {
+    let fetchLyricsWithStatus: typeof import('./lyrics').fetchLyricsWithStatus;
+
+    beforeEach(async () => {
+        mockedGet.mockReset();
+        ({ fetchLyricsWithStatus } = await import('./lyrics'));
+    });
+
+    it('reports an lrclib outage (5xx) as unavailable, not as "no lyrics"', async () => {
+        mockedGet.mockRejectedValueOnce(httpError(502)).mockRejectedValueOnce(httpError(502));
+
+        expect(await fetchLyricsWithStatus(nextSong())).toEqual({ lyrics: null, unavailable: true });
+    });
+
+    it('reports a definite miss as available with no lyrics', async () => {
+        mockedGet.mockRejectedValueOnce(httpError(404)).mockResolvedValueOnce({ data: [] });
+
+        expect(await fetchLyricsWithStatus(nextSong())).toEqual({ lyrics: null, unavailable: false });
+    });
+
+    it('serves a cached hit as available', async () => {
+        const song = nextSong();
+        mockedGet.mockResolvedValueOnce(syncedHit);
+        await fetchLyricsWithStatus(song);
+
+        const cached = await fetchLyricsWithStatus(song);
+        expect(cached.unavailable).toBe(false);
+        expect(cached.lyrics?.synced).toBe(true);
+        expect(mockedGet).toHaveBeenCalledTimes(1);
+    });
+});

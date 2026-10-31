@@ -276,7 +276,7 @@ body::before {
 }
 
 .kiosk-label > span:first-child {
-    color: var(--s-red-text);
+    color: var(--s-accent);
 }
 
 .stage-panel {
@@ -545,7 +545,7 @@ body::before {
     margin-top: clamp(20px, 2vw, 30px);
     padding: 16px 20px;
     border: 1px solid var(--s-line);
-    border-left: 3px solid var(--s-red);
+    border-left: 3px solid var(--s-accent);
     background: var(--s-ink);
     box-shadow: none;
     backdrop-filter: none;
@@ -563,7 +563,7 @@ body::before {
     font-weight: 700;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--s-red-text);
+    color: var(--s-accent);
 }
 
 .lyrics-header-left .material-symbols-rounded {
@@ -587,8 +587,8 @@ body::before {
 }
 
 .lyrics-badge:not(.plain):not(.none) {
-    border-color: var(--s-red);
-    color: var(--s-red-text);
+    border-color: var(--s-accent);
+    color: var(--s-accent);
 }
 
 /* Fixed box: the card is the same height for loading, plain and synced lyrics. */
@@ -868,6 +868,17 @@ body::before {
     border-color: var(--s-red-dark);
     background: var(--s-red-dark);
     transform: none;
+}
+
+.startup-button.is-secondary {
+    margin-top: 10px;
+    border-color: var(--s-line-strong, rgba(255, 255, 255, 0.24));
+    background: transparent;
+}
+
+.startup-button.is-secondary:hover {
+    border-color: var(--s-red);
+    background: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
