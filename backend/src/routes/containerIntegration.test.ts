@@ -81,7 +81,17 @@ describe.skipIf(!containersEnabled)('Postgres and Redis API integration', () => 
     const email = `integration-${Date.now()}@radiotedu.com`;
     const registration = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email, password: ['integration', 'pass', String(123)].join('-'), display_name: 'Integration User' });
+      .send({
+        email,
+        password: ['integration', 'pass', String(123)].join('-'),
+        display_name: 'Integration User',
+        // Registration requires legal acceptance, and an adult age for non-TEDU addresses.
+        age: 18,
+        terms_accepted: true,
+        privacy_acknowledged: true,
+        terms_version: '2026-08-22',
+        privacy_version: '2026-08-22',
+      });
 
     expect(registration.status).toBe(201);
     expect(registration.body.success).toBe(true);
