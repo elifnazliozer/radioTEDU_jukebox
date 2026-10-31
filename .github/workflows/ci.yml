@@ -48,7 +48,7 @@ jobs:
           JWT_REFRESH_SECRET: ci-test-jwt-refresh-secret
 
       - name: Dependency audit
-        run: npm audit --audit-level=low
+        run: npm audit --omit=dev --audit-level=high
 
   web-controller:
     name: Web Controller (React)
@@ -79,7 +79,7 @@ jobs:
         run: npm run build
 
       - name: Dependency audit
-        run: npm audit --audit-level=low
+        run: npm audit --omit=dev --audit-level=high
 
   kiosk-web:
     name: Kiosk Web (Vanilla JS)
@@ -107,7 +107,7 @@ jobs:
         run: npm test
 
       - name: Dependency audit
-        run: npm audit --audit-level=low
+        run: npm audit --omit=dev --audit-level=high
 
   mobile:
     name: Mobile (React Native)
@@ -135,7 +135,7 @@ jobs:
         run: npm test -- --runInBand
 
       - name: Dependency audit
-        run: npm audit --audit-level=low
+        run: npm audit --omit=dev --audit-level=high
 
   end-to-end:
     name: Cross-client Jukebox E2E

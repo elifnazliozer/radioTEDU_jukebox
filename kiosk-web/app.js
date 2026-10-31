@@ -524,16 +524,29 @@ class KioskApp {
     // ===== Waveform Visualization =====
     setupWaveform() {
         if (!this.waveformCanvas) return;
-
-        const rect = this.waveformCanvas.parentElement.getBoundingClientRect();
-        this.waveformCanvas.width = rect.width;
-        this.waveformCanvas.height = rect.height;
         this.drawWaveform();
+    }
+
+    /**
+     * Match the canvas backing store to its box. The canvas is first measured while the
+     * playing state is hidden (0×0), so it has to be re-synced once it becomes visible.
+     */
+    syncWaveformSize() {
+        const parent = this.waveformCanvas.parentElement;
+        if (!parent) return;
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.round(parent.clientWidth * dpr);
+        const height = Math.round(parent.clientHeight * dpr);
+        if (width && height && (this.waveformCanvas.width !== width || this.waveformCanvas.height !== height)) {
+            this.waveformCanvas.width = width;
+            this.waveformCanvas.height = height;
+        }
     }
 
     drawWaveform(progressPercent = this.waveformProgress ?? 0) {
         if (!this.waveformCtx) return;
 
+        this.syncWaveformSize();
         const ctx = this.waveformCtx;
         const width = this.waveformCanvas.width;
         const height = this.waveformCanvas.height;
@@ -546,13 +559,14 @@ class KioskApp {
         if (!this.waveformBars || this.waveformBars.length !== barCount) {
             this.waveformBars = Array.from({ length: barCount }, () => Math.random() * 0.8 + 0.12);
         }
-        const barWidth = width / barCount - 2;
+        const barGap = 2 * (window.devicePixelRatio || 1);
+        const barWidth = width / barCount - barGap;
         const playedBars = Math.round((progressPercent / 100) * barCount);
 
         // RadioTEDU studio equalizer: played bars in full red, the rest dimmed.
         for (let i = 0; i < barCount; i++) {
             const barHeight = this.waveformBars[i] * height;
-            const x = i * (barWidth + 2);
+            const x = i * (barWidth + barGap);
             const y = height - barHeight;
 
             const accentPeak = i % 7 === 3;
@@ -1669,9 +1683,16 @@ class KioskApp {
         const playingState = document.getElementById('playingState');
         this.transitionVisualState(playingState, idleState);
 
+        // Spotify state changes re-sync the same song several times a second; only a new
+        // song may reset the waveform and lyrics, otherwise both visibly flicker.
+        const songKey = `${song.artist} - ${song.title}`.toLowerCase();
+        const isSameSong = this.displayedSongKey === songKey;
+        this.displayedSongKey = songKey;
+
         // Album art
         const albumArt = document.getElementById('albumArt');
-        albumArt.src = song.cover_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="%231a1a2e" width="100" height="100"/><text x="50" y="55" text-anchor="middle" fill="%23666" font-size="30">🎵</text></svg>';
+        const albumSrc = song.cover_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="%231a1a2e" width="100" height="100"/><text x="50" y="55" text-anchor="middle" fill="%23666" font-size="30">🎵</text></svg>';
+        if (albumArt.getAttribute('src') !== albumSrc) albumArt.src = albumSrc;
 
         // Update glow color based on album (could be dynamic)
         const glow = document.getElementById('albumGlow');
@@ -1696,10 +1717,12 @@ class KioskApp {
         // Show live indicator
         document.getElementById('liveIndicator').style.display = 'flex';
 
+        this.extras?.onPlaying(song);
+        if (isSameSong) return;
+
         // New song, new waveform shape
         this.waveformBars = null;
         this.drawWaveform(0);
-        this.extras?.onPlaying(song);
 
         // Load & Sync Lyrics
         this.loadLyricsForSong(song);
@@ -1858,6 +1881,7 @@ class KioskApp {
         const playingState = document.getElementById('playingState');
         this.transitionVisualState(idleState, playingState);
         this.extras?.onIdle();
+        this.displayedSongKey = null;
 
         // Hide live indicator
         document.getElementById('liveIndicator').style.display = 'none';

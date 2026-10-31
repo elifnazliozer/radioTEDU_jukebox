@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import pg from 'pg';
+import { E2E_KIOSK_CREDENTIAL } from './kiosk-credential.mjs';
 
 const { Pool } = pg;
 const connectionString = process.env.DATABASE_URL;
@@ -24,10 +26,18 @@ async function globalSetup() {
     await pool.query('DELETE FROM songs WHERE spotify_uri LIKE $1', ['spotify:track:e2e-%']);
     await pool.query('DELETE FROM users WHERE email = $1', ['e2e-member@radiotedu.com']);
 
-    await pool.query(
+    // Users can only join active devices, and the kiosk signs in with a credential issued
+    // through provisioning; seed both so the kiosk starts the way a provisioned one would.
+    const device = await pool.query(
       `INSERT INTO devices (device_code, name, location, password, is_active)
-       VALUES ($1, $2, $3, $4, FALSE)`,
+       VALUES ($1, $2, $3, $4, TRUE)
+       RETURNING id`,
       ['E2E-ROOM', 'E2E Test Room', 'Automation', 'e2e-room-password'],
+    );
+    await pool.query(
+      `INSERT INTO kiosk_credentials (device_id, credential_hash, expires_at)
+       VALUES ($1, $2, NOW() + INTERVAL '24 hours')`,
+      [device.rows[0].id, createHash('sha256').update(E2E_KIOSK_CREDENTIAL, 'utf8').digest('hex')],
     );
 
     const passwordHash = await bcrypt.hash('e2e-member-password', 4);

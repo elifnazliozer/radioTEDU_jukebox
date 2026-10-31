@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { E2E_KIOSK_CREDENTIAL } from '../kiosk-credential.mjs';
 
 const backendUrl = process.env.E2E_BACKEND_URL || 'http://127.0.0.1:3000';
 
@@ -27,8 +28,12 @@ test('kiosk QR joins a guest, enforces the guest queue limit, and lets a member 
   const kioskContext = await browser.newContext();
   const kioskPage = await kioskContext.newPage();
   await kioskPage.route('https://sdk.scdn.co/**', (route) => route.abort());
+  // A provisioned kiosk keeps its credential in localStorage; start from that state.
+  await kioskPage.addInitScript((credential) => {
+    window.localStorage.setItem('device_pwd', credential);
+  }, E2E_KIOSK_CREDENTIAL);
 
-  await kioskPage.goto(`${backendUrl}/kiosk/?code=E2E-ROOM&pwd=e2e-room-password`);
+  await kioskPage.goto(`${backendUrl}/kiosk/?code=E2E-ROOM`);
   const qrLink = kioskPage.locator('.qr-hint a');
   await expect(qrLink).toHaveAttribute('href', /code=E2E-ROOM/);
 

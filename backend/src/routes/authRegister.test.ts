@@ -68,6 +68,9 @@ import { resolveAuthCookiePaths } from './auth';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
+// Mirrors the secret auth.ts verifies refresh tokens with (CI sets JWT_REFRESH_SECRET).
+const TEST_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'test-refresh-secret-key';
+
 function createReq(body: Record<string, unknown>) {
   return {
     body,
@@ -289,7 +292,7 @@ describe('auth registration routes', () => {
     const userId = '00000000-0000-4000-8000-000000000001';
     const refreshToken = jwt.sign(
       { id: userId, email: 'student@gmail.com', role: 'user' },
-      'test-refresh-secret-key',
+      TEST_REFRESH_SECRET,
       { algorithm: 'HS256', issuer: 'radiotedu-api', audience: 'radiotedu-refresh', expiresIn: '1h' },
     );
     const storedHash = await bcrypt.hash(refreshToken, 4);
@@ -315,7 +318,7 @@ describe('auth registration routes', () => {
     const userId = '00000000-0000-4000-8000-000000000001';
     const refreshToken = jwt.sign(
       { id: userId, email: 'student@gmail.com', role: 'user' },
-      'test-refresh-secret-key',
+      TEST_REFRESH_SECRET,
       { algorithm: 'HS256', issuer: 'radiotedu-api', audience: 'radiotedu-refresh', expiresIn: '1h' },
     );
     mockDbQuery
@@ -334,7 +337,7 @@ describe('auth registration routes', () => {
     const guestId = '00000000-0000-4000-8000-000000000002';
     const guestRefreshToken = jwt.sign(
       { id: guestId, email: 'guest@radiotedu.internal', role: 'guest' },
-      'test-refresh-secret-key',
+      TEST_REFRESH_SECRET,
       { algorithm: 'HS256', issuer: 'radiotedu-api', audience: 'radiotedu-refresh', expiresIn: '1h' },
     );
     mockDbQuery.mockResolvedValueOnce({ rows: [] });

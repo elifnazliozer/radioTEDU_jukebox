@@ -153,9 +153,14 @@ body.controls-visible .logout-btn {
 
 /* ---------- Karaoke lyrics ---------- */
 
+/*
+ * Fixed sizes on purpose: a font that scales with the line or viewport made the card
+ * grow and shrink every line, shoving the stage around and into the cover art.
+ * 3 single-line neighbours + a two-line active line always fit the 176px box.
+ */
 .lyrics-card.is-karaoke .lyrics-scroller {
+    height: 176px;
     max-height: none;
-    min-height: clamp(150px, 20vh, 230px);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -168,9 +173,10 @@ body.controls-visible .logout-btn {
     padding: 0;
     background: none;
     box-shadow: none;
+    flex-shrink: 0;
     text-align: left;
-    line-height: 1.15;
-    transition: color 0.3s ease, font-size 0.3s ease;
+    line-height: 1.25;
+    transition: color 0.3s ease;
 }
 
 .lyrics-card.is-karaoke .lyric-line.near,
@@ -179,7 +185,10 @@ body.controls-visible .logout-btn {
 }
 
 .lyrics-card.is-karaoke .lyric-line.near {
-    font-size: clamp(16px, 1.3vw, 22px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 18px;
     font-weight: 600;
     color: var(--s-faint);
 }
@@ -189,8 +198,15 @@ body.controls-visible .logout-btn {
 }
 
 .lyrics-card.is-karaoke .lyric-line.active {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
     padding: 4px 0 4px 14px;
-    font-size: clamp(28px, 2.8vw, 52px);
+    font-size: 30px;
+    line-height: 1.15;
     font-weight: 900;
     letter-spacing: -0.02em;
     color: var(--s-paper);
@@ -547,11 +563,11 @@ body.controls-visible .logout-btn {
     color: var(--s-muted);
 }
 
-/* Short wall screens (720p and similar): tighten the stage so nothing is cut off. */
-@media (max-height: 800px) {
+/* Short wall screens (720p, or 1080p with browser chrome): tighten the stage so nothing is cut off. */
+@media (max-height: 1000px) {
     .song-title {
         margin-top: 12px;
-        font-size: clamp(40px, 4.6vw, 80px);
+        font-size: clamp(36px, 3.8vw, 68px);
     }
 
     .song-artist {
@@ -571,12 +587,17 @@ body.controls-visible .logout-btn {
         padding: 12px 16px;
     }
 
+    .lyrics-scroller,
     .lyrics-card.is-karaoke .lyrics-scroller {
-        min-height: 128px;
+        height: 144px;
+    }
+
+    .lyrics-card.is-karaoke .lyric-line.near {
+        font-size: 16px;
     }
 
     .lyrics-card.is-karaoke .lyric-line.active {
-        font-size: clamp(24px, 2.4vw, 40px);
+        font-size: 24px;
     }
 
     .queue-item.up-next {
