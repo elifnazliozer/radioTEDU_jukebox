@@ -1,0 +1,18 @@
+# Accepted OSV findings for the nightly scan. Each entry expires so it gets re-reviewed.
+# Only moderate/low advisories in build, lint and test tooling belong here; anything
+# reachable from request handling must be fixed instead.
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-02-01
+reason = "minimatch ReDoS via glob patterns; pulled in by eslint, jest, react-native CLI and firebase-admin's rimraf. Patterns are developer-controlled, never user input. No fix within the consumers' semver ranges."
+
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+ignoreUntil = 2027-02-01
+reason = "glob AbortSignal bypass; only reached through testcontainers/archiver and firebase-admin -> google-gax -> rimraf, which never pass an AbortSignal. No fix within the consumers' semver ranges."
+
+[[IgnoredVulns]]
+id = "GHSA-gcqx-w48m-w2h4"
+ignoreUntil = 2027-02-01
+reason = "deepmerge prototype poisoning; only used by the React Native CLI config loader on local project config at build time. Fix requires a react-native CLI major upgrade."
