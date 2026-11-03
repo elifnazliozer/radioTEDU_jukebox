@@ -1,4 +1,3 @@
-◇ injected env (17) from .env // tip: ⌘ override existing { override: true }
 -- AlterTable
 ALTER TABLE "users" ADD COLUMN     "last_ip" INET,
 ADD COLUMN     "preferred_language" VARCHAR(10);
