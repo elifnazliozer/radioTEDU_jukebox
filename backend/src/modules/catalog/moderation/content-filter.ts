@@ -1,0 +1,86 @@
+import type { SpotifyTrack } from '../../integrations/spotify/ports/spotify-catalog.port.js';
+import type { LyricsProvider } from '../../integrations/spotify/ports/lyrics-provider.port.js';
+import type { CatalogModerationSnapshot, CatalogRepository, ContentFilterSettings } from '../ports/catalog.repository.js';
+import { CatalogBlocklistPolicy, CatalogKeywordPolicy, SpotifyExplicitPolicy } from './moderation-policy.js';
+import { checkProfanityText } from './profanity.js';
+
+export interface ContentFilterDecision {
+  allowed: boolean;
+  reason?: string;
+}
+
+const FILTER_CONCURRENCY = 6;
+const LYRICS_PREFETCH_CONCURRENCY = 4;
+
+export async function mapWithConcurrency<T, R>(items: T[], limit: number, mapper: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      results[index] = await mapper(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/**
+ * Legacy content pipeline: explicit flag, blocklist and (refactor addition) title/artist keywords run
+ * instantly; the lyrics profanity check and the obscure-track popularity gate run only when requested,
+ * because each lyrics lookup is a network call.
+ */
+export class CatalogContentFilter {
+  private readonly explicit = new SpotifyExplicitPolicy();
+  private readonly blocklist = new CatalogBlocklistPolicy();
+  private readonly keywords = new CatalogKeywordPolicy();
+
+  constructor(
+    private readonly repository: Pick<CatalogRepository, 'loadModerationSnapshot' | 'loadContentFilterSettings'>,
+    private readonly lyrics?: LyricsProvider,
+  ) {}
+
+  async evaluate(tracks: SpotifyTrack[], options: { includeLyrics: boolean }): Promise<ContentFilterDecision[]> {
+    if (!tracks.length) return [];
+    const snapshot = await this.repository.loadModerationSnapshot();
+    const settings = options.includeLyrics && this.lyrics ? await this.repository.loadContentFilterSettings() : null;
+    return mapWithConcurrency(tracks, FILTER_CONCURRENCY, async (track) => {
+      const instant = this.instantDecision(track, snapshot);
+      if (!instant.allowed || !settings) return instant;
+      return this.lyricsDecision(track, settings, snapshot.blockedKeywords);
+    });
+  }
+
+  /** Warms the lyrics cache for search results so the queue-time lyrics check resolves quickly. */
+  prefetchLyrics(tracks: SpotifyTrack[]) {
+    const lyrics = this.lyrics;
+    if (!lyrics) return Promise.resolve();
+    return mapWithConcurrency(tracks, LYRICS_PREFETCH_CONCURRENCY, async (track) => {
+      try { await lyrics.getLyrics({ title: track.title, artist: track.artist }); } catch { /* The queue-time check fetches again. */ }
+    }).then(() => undefined);
+  }
+
+  private instantDecision(track: SpotifyTrack, snapshot: CatalogModerationSnapshot): ContentFilterDecision {
+    if (!this.explicit.isAllowed(track)) return { allowed: false, reason: 'Track is marked as explicit by Spotify' };
+    if (!this.blocklist.isAllowed(track, snapshot)) return { allowed: false, reason: 'Track or artist is on the blocklist' };
+    if (!this.keywords.isAllowed(track, snapshot)) return { allowed: false, reason: 'Şarkı adı veya sanatçı yasaklı kelime içerdiği için engellendi' };
+    return { allowed: true };
+  }
+
+  private async lyricsDecision(track: SpotifyTrack, settings: ContentFilterSettings, keywords: string[]): Promise<ContentFilterDecision> {
+    if (!settings.lyrics_filter_enabled) return { allowed: true };
+    try {
+      const lyrics = await this.lyrics!.getLyrics({ title: track.title, artist: track.artist });
+      if (lyrics && (lyrics.plainLyrics || lyrics.lines.length > 0)) {
+        const check = checkProfanityText(lyrics.plainLyrics || lyrics.lines.map((line) => line.text).join('\n'), keywords);
+        return check.isProfane
+          ? { allowed: false, reason: `Şarkı sözlerinde uygunsuz/küfürlü içerik tespit edildi (${check.matchedWord || 'Yasaklı içerik'})` }
+          : { allowed: true };
+      }
+    } catch { /* Lyrics lookups failing fall through to the unverified-track rule. */ }
+    if (settings.block_unverified_obscure_tracks && typeof track.popularity === 'number' && track.popularity < settings.min_popularity_without_lyrics) {
+      return { allowed: false, reason: `Şarkının sözleri doğrulanamadı ve popülaritesi eşik değerin altında (${track.popularity}/${settings.min_popularity_without_lyrics}) olduğu için eklenemedi` };
+    }
+    return { allowed: true };
+  }
+}

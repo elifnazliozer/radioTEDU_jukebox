@@ -1,7 +1,9 @@
 node_modules
 dist
 coverage
-uploads
 .env
 .env.*
-*.log
+!.env.example
+generated
+.git
+npm-debug.log*

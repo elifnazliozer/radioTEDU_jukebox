@@ -238,7 +238,7 @@ body::before {
     content: '';
     width: 6px;
     height: 6px;
-    background: var(--s-accent);
+    background: var(--s-ink);
 }
 
 @keyframes kiosk-ticker {
@@ -276,7 +276,7 @@ body::before {
 }
 
 .kiosk-label > span:first-child {
-    color: var(--s-accent);
+    color: var(--s-red-text);
 }
 
 .stage-panel {
@@ -383,7 +383,7 @@ body::before {
 }
 
 .idle-tag .material-symbols-rounded {
-    color: var(--s-accent);
+    color: var(--s-red-text);
 }
 
 /* ---------- Now playing ---------- */

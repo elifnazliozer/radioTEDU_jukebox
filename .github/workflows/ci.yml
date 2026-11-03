@@ -33,19 +33,22 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
-      - name: Run Tests & Coverage
-        run: npm run test:coverage
+      # Prisma client generation only needs a syntactically valid URL; no database is contacted.
+      - name: Type-check
+        run: npm run typecheck
         env:
-          NODE_ENV: test
-          JWT_SECRET: ci-test-jwt-secret
-          JWT_REFRESH_SECRET: ci-test-jwt-refresh-secret
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
 
-      - name: Run container-backed API tests
-        run: npm run test:integration
+      - name: Run tests
+        run: npm test
         env:
           NODE_ENV: test
-          JWT_SECRET: ci-test-jwt-secret
-          JWT_REFRESH_SECRET: ci-test-jwt-refresh-secret
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+
+      - name: Build
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
 
       - name: Dependency audit
         run: npm audit --omit=dev --audit-level=high
@@ -168,8 +171,8 @@ jobs:
       PORT: 3000
       DATABASE_URL: postgres://radiotedu_e2e:radiotedu_e2e@localhost:5432/radiotedu_e2e
       REDIS_URL: redis://localhost:6379
-      JWT_SECRET: e2e-test-access-secret
-      JWT_REFRESH_SECRET: e2e-test-refresh-secret
+      JWT_SECRET: e2e-test-access-secret-at-least-32-characters
+      JWT_REFRESH_SECRET: e2e-test-refresh-secret-at-least-32-characters
       DEFAULT_PODCAST_FEEDS: '[]'
       PODCAST_SYNC_INTERVAL_HOURS: '24'
       CORS_ORIGINS: http://127.0.0.1:5173,http://localhost:5173
@@ -179,7 +182,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: |
             backend/package-lock.json
@@ -202,9 +205,9 @@ jobs:
         working-directory: backend
         run: npm run build
 
-      - name: Apply database schema
+      - name: Apply database migrations
         working-directory: backend
-        run: npm run db:migrate
+        run: npm run migrate
 
       - name: Start backend
         working-directory: backend

@@ -368,10 +368,13 @@ class KioskApp {
         window.addEventListener('resize', () => this.setupWaveform());
     }
 
-    showDeviceSetupOverlay() {
+    showDeviceSetupOverlay(invalidCode = '') {
         const div = document.createElement('div');
         div.id = 'deviceSetupOverlay';
         div.className = 'device-setup-overlay';
+        const invalidCodeNotice = invalidCode
+            ? `<p class="device-setup-message" role="alert" style="color:#ff4444"><b><span ${ki('qr.invalidCode')}>${kt('qr.invalidCode')}</span>: ${this.escapeHtml(invalidCode)}</b> · <span ${ki('qr.notRegistered')}>${kt('qr.notRegistered')}</span></p>`
+            : '';
         div.innerHTML = `
             <div class="device-setup-card">
                 <div class="device-setup-icon" aria-hidden="true">
@@ -379,6 +382,7 @@ class KioskApp {
                 </div>
                 <h2 class="device-setup-title" ${ki('setup.title')}>${kt('setup.title')}</h2>
                 <p class="device-setup-message" ${ki('setup.message')}>${kt('setup.message')}</p>
+                ${invalidCodeNotice}
                 <div class="device-setup-form">
                     <input class="device-setup-input" type="text" id="setupDeviceCode" data-i18n-attr="placeholder:setup.codePlaceholder" placeholder="${kt('setup.codePlaceholder')}">
                     <input class="device-setup-input" type="password" id="setupDevicePassword" data-i18n-attr="placeholder:setup.provisioningPlaceholder" placeholder="${kt('setup.provisioningPlaceholder')}">
@@ -1067,20 +1071,14 @@ class KioskApp {
                 return;
             }
 
-            if (error.message.includes('404')) {
-                // Invalid code - reset and show setup
-                const qrContainer = document.getElementById('qrCode');
-                if (qrContainer) {
-                    qrContainer.innerHTML = `
-                        <div style="font-size:12px; color:#ff4444; padding:10px;">
-                            <b><span ${ki('qr.invalidCode')}>${kt('qr.invalidCode')}</span>: ${this.escapeHtml(CONFIG.DEVICE_CODE)}</b><br><br>
-                            <span ${ki('qr.notRegistered')}>${kt('qr.notRegistered')}</span>
-                            <button onclick="localStorage.removeItem('device_code'); location.reload();" 
-                                style="margin-top:10px; padding:5px 10px; background:#dc2626; color:white; border:none; border-radius:4px; font-size:10px; cursor:pointer;">
-                                <span ${ki('qr.resetCode')}>${kt('qr.resetCode')}</span>
-                            </button>
-                        </div>`;
-                }
+            if (error.status === 404) {
+                // Unknown device code: drop the stored setup values (they may be something
+                // mistyped, e.g. login credentials) and ask again instead of retrying forever.
+                localStorage.removeItem('device_code');
+                localStorage.removeItem('device_pwd');
+                localStorage.removeItem('kiosk_provisioning_code');
+                if (!document.getElementById('deviceSetupOverlay')) this.showDeviceSetupOverlay(CONFIG.DEVICE_CODE);
+                return;
             }
 
             // Helpful debug for user
@@ -1088,10 +1086,7 @@ class KioskApp {
             if (qrContainer && qrContainer.querySelector?.('.qr-loading')) {
                 qrContainer.innerHTML = `<div style="font-size:10px; color:gray"><span ${ki('qr.backendUnreachable')}>${kt('qr.backendUnreachable')}</span><br>${this.escapeHtml(CONFIG.API_URL)}</div>`;
             }
-            // Retry after delay (only if not 404)
-            if (!error.message.includes('404')) {
-                setTimeout(() => this.registerDevice(), CONFIG.RECONNECT_INTERVAL);
-            }
+            setTimeout(() => this.registerDevice(), CONFIG.RECONNECT_INTERVAL);
         }
     }
 

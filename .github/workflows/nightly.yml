@@ -86,8 +86,8 @@ jobs:
       PORT: 3000
       DATABASE_URL: postgres://radiotedu_nightly:radiotedu_nightly@localhost:5432/radiotedu_nightly
       REDIS_URL: redis://localhost:6379
-      JWT_SECRET: nightly-test-access-secret
-      JWT_REFRESH_SECRET: nightly-test-refresh-secret
+      JWT_SECRET: nightly-test-access-secret-at-least-32-characters
+      JWT_REFRESH_SECRET: nightly-test-refresh-secret-at-least-32-characters
       DEFAULT_PODCAST_FEEDS: '[]'
       PODCAST_SYNC_INTERVAL_HOURS: '24'
       CORS_ORIGINS: http://localhost:4173
@@ -98,7 +98,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: |
             backend/package-lock.json
@@ -123,9 +123,9 @@ jobs:
         working-directory: backend
         run: npm run build
 
-      - name: Apply database schema
+      - name: Apply database migrations
         working-directory: backend
-        run: npm run db:migrate
+        run: npm run migrate
 
       - name: Start backend
         working-directory: backend

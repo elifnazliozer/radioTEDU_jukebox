@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { server } from './test/mswServer';
 
@@ -76,5 +76,50 @@ describe('jukebox controller guest entry', () => {
     expect(screen.getByPlaceholderText("What's your name?")).toBeInTheDocument();
     expect(localStorage.getItem('jukebox_lang')).toBe('en');
     expect(document.documentElement.lang).toBe('en');
+  });
+});
+
+describe('jukebox controller RadioTEDU account sign-in', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('jukebox_lang', 'tr');
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('signs in with an existing RadioTEDU account session instead of opening the account screen', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+    server.use(
+      http.get(/\/api\/v1\/auth\/web\/session$/, () => HttpResponse.json({
+        success: true,
+        data: { user: { id: 'member-1', display_name: 'Elif Nazlı Özer', is_guest: false, role: 'user', total_songs_added: 0 }, csrf_token: 'csrf' },
+      })),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Üye girişi' }));
+
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('user') || 'null')).toMatchObject({ id: 'member-1', is_guest: false }));
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.queryByText(/oturum/i)).toBeNull();
+  });
+
+  it('opens the RadioTEDU account screen when nobody is signed in', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+    server.use(
+      http.get(/\/api\/v1\/auth\/web\/session$/, () => HttpResponse.json({ success: false, error: 'No token provided' }, { status: 401 })),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'RadioTEDU hesabı oluştur' }));
+
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    const target = new URL(String(assign.mock.calls[0]?.[0]));
+    expect(target.pathname).toBe('/profilim/');
+    expect(target.searchParams.get('hesap')).toBe('kayit');
+    expect(localStorage.getItem('user')).toBeNull();
   });
 });

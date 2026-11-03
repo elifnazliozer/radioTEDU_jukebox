@@ -321,7 +321,7 @@
   width: min(260px, calc(100vw - 32px));
   padding: 6px 0;
   border: 1px solid var(--s-line-strong);
-  border-top: 3px solid var(--s-accent);
+  border-top: 3px solid var(--s-red);
   border-radius: var(--s-radius);
   background: var(--s-panel);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
@@ -522,7 +522,7 @@
   content: '';
   width: 5px;
   height: 5px;
-  background: var(--s-accent);
+  background: var(--s-ink);
 }
 
 /* ---------- Grid & panels ---------- */
@@ -591,7 +591,7 @@
 }
 
 .studio-label > span:first-child {
-  color: var(--s-accent);
+  color: var(--s-red-text);
 }
 
 .studio-title {

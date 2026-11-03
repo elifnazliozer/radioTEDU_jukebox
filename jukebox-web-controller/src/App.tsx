@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import axios, { isAxiosError } from 'axios';
+import axios, { isAxiosError, type AxiosRequestConfig } from 'axios';
 import { io, Socket } from 'socket.io-client';
 import {
   AlertCircle,
@@ -36,6 +36,7 @@ import {
   resolveDisplayedVote,
 } from './nowPlayingVotes';
 import { resolveWebRuntimeConfig } from './runtimeConfig';
+import { ACCOUNT_RETURN_PARAM, buildAccountUrl, resolveAccountPageUrl, type AccountMode } from './radioteduAccount';
 import radioTeduLogo from './assets/radiotedu-logo.png';
 import { I18nContext, LANG_STORAGE_KEY, contentLang, readInitialLang, translate, useI18n, type Lang, type MessageKey } from './i18n';
 
@@ -51,6 +52,14 @@ const runtimeConfig = resolveWebRuntimeConfig({
 });
 
 const API_URL = runtimeConfig.apiRoot;
+// Sign-in and sign-up open the RadioTEDU account screen on radiotedu.com (same API and account).
+const ACCOUNT_PAGE_URL = resolveAccountPageUrl(import.meta.env.VITE_ACCOUNT_PAGE_URL, import.meta.env.DEV);
+const openRadioTeduAccount = (mode: AccountMode) => {
+  window.location.assign(buildAccountUrl({ accountPageUrl: ACCOUNT_PAGE_URL, mode, currentUrl: window.location.href }));
+};
+// Session lookups that may legitimately answer 401; the response interceptor leaves them alone
+// (no refresh attempt, no "session expired" toast).
+const SESSION_PROBE = { _sessionProbe: true } as AxiosRequestConfig;
 const SOCKET_URL = runtimeConfig.socketUrl;
 axios.defaults.withCredentials = true;
 axios.defaults.headers.common['x-auth-transport'] = 'cookie';
@@ -88,6 +97,24 @@ interface AppUser {
   role?: string;
   last_super_vote_at?: string;
 }
+
+// The signed-in RadioTEDU member, if any: the jukebox session first, then the account screen's
+// web session (same site in production, so its cookie reaches the API). Guests do not count.
+const findSignedInMember = async (): Promise<AppUser | null> => {
+  try {
+    const me = (await axios.get<{ data: AppUser }>(`${API_URL}/api/v1/auth/me`, SESSION_PROBE)).data.data;
+    if (!me.is_guest) return me;
+  } catch {
+    // No jukebox session; try the account session below.
+  }
+  try {
+    const data = (await axios.get<{ data: AppUser | { user: AppUser } }>(`${API_URL}/api/v1/auth/web/session`, SESSION_PROBE)).data.data;
+    const member = 'user' in data ? data.user : data;
+    return member && !member.is_guest ? member : null;
+  } catch {
+    return null;
+  }
+};
 
 interface LeaderboardUser {
   id: string;
@@ -154,15 +181,8 @@ interface LoginViewProps {
   setGuestName: (value: string) => void;
   handleGuestLogin: () => void;
   loading: boolean;
-  showLoginModal: boolean;
-  setShowLoginModal: (value: boolean) => void;
-  loginError: string | null;
-  email: string;
-  setEmail: (value: string) => void;
-  password: string;
-  setPassword: (value: string) => void;
-  handleLogin: () => void;
   logout: () => void;
+  onOpenAccount: (mode: AccountMode) => void;
 }
 
 type SearchStatus = 'idle' | 'loading' | 'done' | 'error';
@@ -315,15 +335,8 @@ const LoginView = ({
   setGuestName,
   handleGuestLogin,
   loading,
-  showLoginModal,
-  setShowLoginModal,
-  loginError,
-  email,
-  setEmail,
-  password,
-  setPassword,
-  handleLogin,
   logout,
+  onOpenAccount,
 }: LoginViewProps) => {
   const { t } = useI18n();
   const [guestNameInvalid, setGuestNameInvalid] = useState(false);
@@ -477,70 +490,17 @@ const LoginView = ({
               <span>{t('common.or')}</span>
             </div>
 
-            <button className="studio-ghost studio-wide" onClick={() => setShowLoginModal(true)}>
+            <button className="studio-ghost studio-wide" onClick={() => onOpenAccount('giris')}>
               <User size={16} /> {t('login.memberLogin')}
+            </button>
+            <button type="button" className="studio-ghost studio-wide" onClick={() => onOpenAccount('kayit')}>
+              {t('login.createAccount')}
             </button>
           </div>
         )}
       </section>
     </div>
 
-    {showLoginModal && (
-      <div
-        className="modal-screen"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('login.memberLogin')}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) setShowLoginModal(false);
-        }}
-      >
-        <section className="modal-card compact">
-          <button className="modal-close" onClick={() => setShowLoginModal(false)} aria-label={t('common.close')}>
-            <X size={16} />
-          </button>
-          <p className="eyebrow amber">{t('login.account')}</p>
-          <h2>{t('login.memberLogin')}</h2>
-          {loginError && (
-            <div className="modal-error-banner" role="alert">
-              <AlertCircle size={16} />
-              <span>{loginError}</span>
-            </div>
-          )}
-          <form
-            className="form-grid"
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleLogin();
-            }}
-          >
-            <label>
-              {t('login.username')}
-              <input
-                className="arcade-input"
-                placeholder={t('login.emailPlaceholder')}
-                value={email}
-                autoFocus
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </label>
-            <label>
-              {t('login.password')}
-              <input
-                className="arcade-input"
-                type="password"
-                placeholder="••••••"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
-            <button type="submit" className="arcade-button primary" disabled={loading}>
-              {loading ? t('login.submitting') : t('login.submit')}
-            </button>
-          </form>
-        </section>
-      </div>
-    )}
   </main>
   );
 };
@@ -895,16 +855,8 @@ interface JukeboxViewProps {
   onShowLeaderboard: () => void;
   onOpenAdmin?: () => void;
   myVotes: Record<string, number>;
-  showLoginModal: boolean;
-  setShowLoginModal: (value: boolean) => void;
-  loginError: string | null;
-  email: string;
-  setEmail: (value: string) => void;
-  password: string;
-  setPassword: (value: string) => void;
-  handleLogin: () => void;
-  loading: boolean;
   kioskStatus: KioskStatus;
+  onOpenAccount: (mode: AccountMode) => void;
 }
 
 const KIOSK_STATUS_LABELS: Record<KioskStatus, MessageKey> = {
@@ -939,16 +891,8 @@ const JukeboxView = ({
   onShowLeaderboard,
   onOpenAdmin,
   myVotes,
-  showLoginModal,
-  setShowLoginModal,
-  loginError,
-  email,
-  setEmail,
-  password,
-  setPassword,
-  handleLogin,
-  loading,
   kioskStatus,
+  onOpenAccount,
 }: JukeboxViewProps) => {
   const { t } = useI18n();
   const nowPlayingCurrentVote = nowPlaying ? resolveDisplayedVote(nowPlaying, myVotes) : undefined;
@@ -1219,66 +1163,10 @@ const JukeboxView = ({
         <div className="guest-status">
           <User size={18} />
           <span>{user.total_songs_added >= 1 ? t('console.guestUsed') : t('console.guestActive')}</span>
-          {user.total_songs_added >= 1 ? <button onClick={logout}>{t('console.signUp')}</button> : <strong>{t('console.guestActiveBadge')}</strong>}
+          {user.total_songs_added >= 1 ? <button onClick={() => onOpenAccount('kayit')}>{t('console.signUp')}</button> : <strong>{t('console.guestActiveBadge')}</strong>}
         </div>
       )}
 
-      {showLoginModal && (
-        <div
-          className="modal-screen"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('login.memberLogin')}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setShowLoginModal(false);
-          }}
-        >
-          <section className="modal-card compact">
-            <button className="modal-close" onClick={() => setShowLoginModal(false)} aria-label={t('common.close')}>
-              <X size={16} />
-            </button>
-            <p className="eyebrow amber">{t('login.account')}</p>
-            <h2>{t('login.memberLogin')}</h2>
-            {loginError && (
-              <div className="modal-error-banner" role="alert">
-                <AlertCircle size={16} />
-                <span>{loginError}</span>
-              </div>
-            )}
-            <form
-              className="form-grid"
-              onSubmit={(event) => {
-                event.preventDefault();
-                handleLogin();
-              }}
-            >
-              <label>
-                {t('login.username')}
-                <input
-                  className="arcade-input"
-                  placeholder={t('login.emailPlaceholder')}
-                  value={email}
-                  autoFocus
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-              </label>
-              <label>
-                {t('login.password')}
-                <input
-                  className="arcade-input"
-                  type="password"
-                  placeholder="********"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-              <button type="submit" className="arcade-button primary" disabled={loading}>
-                {loading ? t('login.submitting') : t('login.submit')}
-              </button>
-            </form>
-          </section>
-        </div>
-      )}
     </div>
   );
 };
@@ -1317,10 +1205,6 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<ToastState | null>(null);
   const [myVotes, setMyVotes] = useState<Record<string, number>>({});
-  const [showLoginModal, setShowLoginModal] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [leaderboard, setLeaderboard] = useState<LeaderboardUser[]>([]);
   const [leaderboardPeriod, setLeaderboardPeriod] = useState<'total' | 'monthly'>('total');
   const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -1355,10 +1239,6 @@ function App() {
     }
     if (showLeaderboard && !leaderboardClosing) {
       closeLeaderboard();
-      return true;
-    }
-    if (showLoginModal) {
-      setShowLoginModal(false);
       return true;
     }
     return false;
@@ -1495,11 +1375,26 @@ function App() {
     const code = params.get('code');
     if (code) setDeviceCode(code);
     localStorage.removeItem('token');
+    // Back from the RadioTEDU account screen: the user signed in on radiotedu.com, so look the
+    // session up even without a saved user, and drop the marker from the address bar.
+    const returningFromAccount = params.get(ACCOUNT_RETURN_PARAM) === '1';
+    if (returningFromAccount) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete(ACCOUNT_RETURN_PARAM);
+      window.history.replaceState(window.history.state, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+    }
     const savedUser = localStorage.getItem('user');
-    if (!savedUser) return;
-    void axios.get<{ data: AppUser }>(`${API_URL}/api/v1/auth/me`)
-      .then((response) => {
-        const parsed = response.data.data;
+    if (!savedUser && !returningFromAccount) return;
+    void axios.get<{ data: AppUser }>(`${API_URL}/api/v1/auth/me`, SESSION_PROBE)
+      .then((response) => response.data.data)
+      // The account screen keeps a web session of its own; fall back to it when the jukebox
+      // session cookie is not set.
+      .catch(async () => {
+        const response = await axios.get<{ data: AppUser | { user: AppUser } }>(`${API_URL}/api/v1/auth/web/session`, SESSION_PROBE);
+        const data = response.data.data;
+        return 'user' in data ? data.user : data;
+      })
+      .then((parsed) => {
         setUser(parsed);
         localStorage.setItem('user', JSON.stringify(parsed));
         if (code) void connectToDevice(code);
@@ -1526,7 +1421,8 @@ function App() {
           const isAuthRoute = request?.url?.includes('/auth/login')
             || request?.url?.includes('/auth/register')
             || request?.url?.includes('/auth/guest')
-            || request?.url?.includes('/auth/refresh');
+            || request?.url?.includes('/auth/refresh')
+            || Boolean((request as { _sessionProbe?: boolean } | undefined)?._sessionProbe);
           if (request && !request._cookieAuthRetried && !isAuthRoute) {
             request._cookieAuthRetried = true;
             return axios.post(`${API_URL}/api/v1/auth/refresh`, {})
@@ -1678,34 +1574,6 @@ function App() {
     }
   };
 
-  const handleLogin = async () => {
-    if (!email || !password) {
-      setLoginError(tr('toast.credentialsRequired'));
-      return;
-    }
-    try {
-      setLoading(true);
-      setLoginError(null);
-      const res = await axios.post<{ data: { user: AppUser } }>(`${API_URL}/api/v1/auth/login`, {
-        email,
-        password,
-      });
-      setUser(res.data.data.user);
-      localStorage.setItem('user', JSON.stringify(res.data.data.user));
-      setGuestName('');
-      setShowLoginModal(false);
-      setLoginError(null);
-
-      const currentCode = deviceCode || deviceCodeInput;
-      if (currentCode) void connectToDevice(currentCode);
-    } catch (error) {
-      // The sign-in dialog shows this inline; a toast on top would repeat it.
-      setLoginError(getErrorMessage(error, tr('toast.loginCheck')));
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleVote = async (queueItemId: string, voteType: number, isSuper = false) => {
     if (!device) return;
     try {
@@ -1810,6 +1678,21 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [search, searchSongs]);
 
+  // Already signed in to RadioTEDU (here or on radiotedu.com): continue as that member without
+  // leaving the jukebox. Otherwise open the RadioTEDU account screen on the requested tab.
+  const openAccount = async (mode: AccountMode) => {
+    const member = await findSignedInMember();
+    if (!member) {
+      openRadioTeduAccount(mode);
+      return;
+    }
+    setUser(member);
+    localStorage.setItem('user', JSON.stringify(member));
+    setGuestName('');
+    const currentCode = deviceRef.current?.device_code || deviceCode || deviceCodeInput;
+    if (currentCode) void connectToDevice(currentCode);
+  };
+
   const addToQueue = async (song: Song) => {
     if (!user || !device || addingSongKey) return;
     try {
@@ -1829,7 +1712,7 @@ function App() {
     } catch (error) {
       if (isAxiosError<{ code?: string; message?: string }>(error) && error.response?.data?.code === 'GUEST_LIMIT_REACHED') {
         setMsg({ type: 'error', text: tr('toast.guestLimit') });
-        setShowLoginModal(true);
+        void openAccount('giris');
       } else if (isAxiosError<{ code?: string }>(error) && error.response?.data?.code === 'MEMBER_SONG_QUOTA_REACHED') {
         setMsg({ type: 'error', text: tr('toast.memberQuota') });
       } else {
@@ -1884,18 +1767,8 @@ function App() {
           setGuestName={setGuestName}
           handleGuestLogin={handleGuestLogin}
           loading={loading}
-          showLoginModal={showLoginModal}
-          setShowLoginModal={(val) => {
-            setShowLoginModal(val);
-            if (!val) setLoginError(null);
-          }}
-          loginError={loginError}
-          email={email}
-          setEmail={setEmail}
-          password={password}
-          setPassword={setPassword}
-          handleLogin={handleLogin}
           logout={logout}
+          onOpenAccount={(mode) => void openAccount(mode)}
         />
       ) : (
         <JukeboxView
@@ -1924,19 +1797,8 @@ function App() {
           }}
           onOpenAdmin={() => setShowAdminModal(true)}
           myVotes={myVotes}
-          showLoginModal={showLoginModal}
-          setShowLoginModal={(val) => {
-            setShowLoginModal(val);
-            if (!val) setLoginError(null);
-          }}
-          loginError={loginError}
-          email={email}
-          setEmail={setEmail}
-          password={password}
-          setPassword={setPassword}
-          handleLogin={handleLogin}
-          loading={loading}
           kioskStatus={kioskStatus}
+          onOpenAccount={(mode) => void openAccount(mode)}
         />
       )}
 

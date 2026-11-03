@@ -44,12 +44,12 @@ Database-backed integration was verified with Docker Desktop running:
 
 ```powershell
 $env:DB_USER='rtjukebox'
-$env:DB_PASSWORD='rtjukebox_pass'
+$env:DB_PASSWORD='<password>'
 $env:DB_NAME='rtjukebox_test'
 docker compose -f backend\docker-compose.yml -p rtjukebox_verify up -d db redis
 
 cd backend
-$env:DATABASE_URL='postgres://rtjukebox:rtjukebox_pass@localhost:5432/rtjukebox_test'
+$env:DATABASE_URL='postgres://<user>:<password>@localhost:5432/rtjukebox_test'
 npm run db:migrate
 ```
 

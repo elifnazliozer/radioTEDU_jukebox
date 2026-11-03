@@ -1,48 +1,93 @@
 import js from '@eslint/js';
+import boundaries from 'eslint-plugin-boundaries';
 import globals from 'globals';
-import security from 'eslint-plugin-security';
-import noUnsanitized from 'eslint-plugin-no-unsanitized';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**'] },
-  js.configs.recommended,
   {
-    files: ['src/**/*.js'],
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**'],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    files: ['**/*.ts'],
     languageOptions: {
       globals: globals.node,
+      parserOptions: {
+        sourceType: 'module',
+      },
     },
   },
   {
     files: ['src/**/*.ts'],
-    languageOptions: {
-      parser: tseslint.parser,
-      parserOptions: { sourceType: 'module' },
-      globals: globals.node,
-    },
     plugins: {
-      '@typescript-eslint': tseslint.plugin,
-      security,
-      'no-unsanitized': noUnsanitized,
+      boundaries,
+    },
+    settings: {
+      'boundaries/elements': [
+        { type: 'module', pattern: 'src/modules/*' },
+        { type: 'infra', pattern: 'src/modules/*/infra' },
+      ],
+      'boundaries/files': [
+        { category: 'module-service', pattern: 'src/modules/*/*.service.ts' },
+        { category: 'module-controller', pattern: 'src/modules/*/*.controller.ts' },
+      ],
     },
     rules: {
-      ...security.configs.recommended.rules,
-      'no-unsanitized/method': 'error',
-      'no-unsanitized/property': 'error',
-      'no-undef': 'off',
-      'no-control-regex': 'off',
-      'no-redeclare': 'off',
-      'preserve-caught-error': 'off',
-      'no-useless-assignment': 'off',
-      'no-useless-catch': 'off',
-      'no-useless-escape': 'off',
-      'no-unused-vars': 'off',
-      '@typescript-eslint/no-unused-vars': ['warn', {
-        argsIgnorePattern: '^_',
-        caughtErrorsIgnorePattern: '^_',
-        varsIgnorePattern: '^_',
-      }],
-      'no-console': 'off',
+      'boundaries/dependencies': [
+        'error',
+        {
+          default: 'allow',
+          policies: [
+            {
+              from: { file: { categories: 'module-service' } },
+              disallow: { to: { element: { type: 'infra' } } },
+              message: 'Services must depend on repository ports, not infrastructure adapters.',
+            },
+            {
+              from: { file: { categories: 'module-controller' } },
+              disallow: { to: { element: { type: 'infra' } } },
+              message: 'Controllers must call services and must not import infrastructure adapters.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/modules/**/*.service.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'express', message: 'Services must not depend on HTTP or Express.' },
+            { name: '@prisma/client', message: 'Services must depend on repository ports, not Prisma.' },
+            { name: '@prisma/adapter-pg', message: 'Services must depend on repository ports, not Prisma adapters.' },
+          ],
+          patterns: [
+            { group: ['express/*', '@prisma/*'], message: 'Services must not depend on Express or Prisma.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/modules/**/*.controller.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['**/infra/**', './infra/**', '../infra/**', '../../infra/**'], message: 'Controllers must not import infrastructure adapters.' },
+          ],
+        },
+      ],
     },
   },
 );

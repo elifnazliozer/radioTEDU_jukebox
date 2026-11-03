@@ -44,14 +44,14 @@
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--s-accent);
+  color: var(--s-red-text);
 }
 
 .studio-kicker::before {
   content: '';
   width: 28px;
   height: 2px;
-  background: var(--s-accent);
+  background: var(--s-red);
 }
 
 .studio-login-hero h1 {
@@ -80,7 +80,7 @@
   width: min(100%, 460px);
   padding: 18px 20px;
   border: 1px solid var(--s-line);
-  border-left: 3px solid var(--s-accent);
+  border-left: 3px solid var(--s-red);
   border-radius: var(--s-radius);
   background: var(--s-panel);
 }
@@ -321,7 +321,7 @@
 .studio .modal-card {
   position: relative;
   border: 1px solid var(--s-line-strong);
-  border-top: 3px solid var(--s-accent);
+  border-top: 3px solid var(--s-red);
   border-radius: var(--s-radius);
   background: var(--s-panel);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
@@ -335,7 +335,7 @@
 .studio .modal-card .eyebrow {
   font-family: var(--s-mono);
   letter-spacing: 0.14em;
-  color: var(--s-accent);
+  color: var(--s-red-text);
 }
 
 .studio .modal-card.compact {

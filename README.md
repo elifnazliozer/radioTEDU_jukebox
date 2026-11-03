@@ -31,7 +31,7 @@ The project is structured into several key components:
 
 | Component | Path | Technology Stack | Description |
 | :--- | :--- | :--- | :--- |
-| **Backend** | `rtjukebox-main/backend` | Node.js, TypeScript, Express, PostgreSQL | The core API handling auth, voting logic, queue management, and radio streams. |
+| **Backend** | `rtjukebox-main/backend` | Node.js 22, TypeScript, Express 5, Prisma, PostgreSQL, Redis (BullMQ) | The core API: auth, voting and queue logic, Spotify, podcasts, radio, gamification. Also serves the kiosk and the built web controller. See `backend/README.md`. |
 | **Mobile App** | `rtjukebox-main/mobile` | React Native | Cross-platform mobile application for end-users. |
 | **Kiosk Web** | `rtjukebox-main/kiosk-web` | HTML/JS (Legacy/Simple) | Simple web interface for the kiosk display (likely superseded by the mobile app's kiosk mode). |
 | **Web Controller** | `rtjukebox-main/jukebox-web-controller` | React, Vite | Web-based admin or control dashboard. |
@@ -42,8 +42,9 @@ The project is structured into several key components:
 📦 rtjukebox-main
  ┣ 📂 backend                 # Node.js API Server
  ┃ ┣ 📂 src
- ┃ ┃ ┣ 📂 routes              # API Endpoints (auth, jukebox, radio)
- ┃ ┃ ┗ 📂 services            # Business logic (Queue algorithm, Push notifications)
+ ┃ ┃ ┣ 📂 core                # Shared HTTP, auth, config, ports
+ ┃ ┃ ┗ 📂 modules             # Feature modules (jukebox, identity, spotify, radio, ...)
+ ┃ ┣ 📂 prisma              # Schema, migrations, legacy DB upgrade
  ┃ ┗ 📜 package.json
  ┣ 📂 mobile                  # React Native User App
  ┃ ┣ 📂 src

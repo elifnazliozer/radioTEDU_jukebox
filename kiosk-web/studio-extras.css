@@ -108,7 +108,7 @@ body.controls-visible .logout-btn {
     height: 22px;
     display: inline-grid;
     place-items: center;
-    background: var(--s-accent);
+    background: var(--s-red);
     color: var(--s-ink);
     font-size: 12px;
 }
@@ -269,7 +269,7 @@ body.controls-visible .logout-btn {
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.18em;
-    color: var(--s-accent);
+    color: var(--s-red-text);
 }
 
 .queue-item.up-next .queue-song-title {
@@ -366,7 +366,7 @@ body.controls-visible .logout-btn {
     max-width: min(560px, 60vw);
     padding: 14px 20px 14px 14px;
     border: 1px solid var(--s-line-strong);
-    border-left: 4px solid var(--s-accent);
+    border-left: 4px solid var(--s-red);
     background: rgba(17, 17, 19, 0.96);
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
     opacity: 0;
@@ -398,7 +398,7 @@ body.controls-visible .logout-btn {
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.18em;
-    color: var(--s-accent);
+    color: var(--s-red-text);
 }
 
 .kiosk-request-toast .kiosk-request-toast-line {
@@ -453,7 +453,7 @@ body.controls-visible .logout-btn {
     font-size: clamp(14px, 1.1vw, 18px);
     font-weight: 700;
     letter-spacing: 0.18em;
-    color: var(--s-accent);
+    color: var(--s-red-text);
 }
 
 .idle-steps {

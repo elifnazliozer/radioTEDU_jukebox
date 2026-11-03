@@ -1,5 +1,7 @@
 # Pre-live release checklist
 
+> **Superseded on 2026-11-02:** `backend/` now contains the Prisma backend (formerly `backend-refactor/`) and the legacy backend was removed. For switching a server, follow `backend/Windows-Deployment.md`. The notes below describe the legacy release.
+
 This checklist covers changes recorded in `backend-refactor-progress.md` and keeps the existing production backend separate from the isolated `backend-refactor/` scaffold.
 
 ## Release target
