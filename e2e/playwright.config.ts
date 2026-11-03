@@ -18,5 +18,8 @@ export default defineConfig({
     url: 'http://127.0.0.1:5173',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // Member sign-in goes through the RadioTEDU account page. Keep it same-origin so the
+    // controller adds `return_to`; the spec stubs the page instead of reaching radiotedu.com.
+    env: { VITE_ACCOUNT_PAGE_URL: 'http://127.0.0.1:5173/profilim/' },
   },
 });
