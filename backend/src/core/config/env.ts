@@ -42,6 +42,16 @@ const environmentSchema = z.object({
     .string()
     .default('')
     .transform((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean)),
+}).superRefine((environment, context) => {
+  // Every Spotify token refresh is stored encrypted, so without the key kiosk playback stops as
+  // soon as the first token expires. Fail at startup instead of an hour into production.
+  if (environment.NODE_ENV === 'production' && !environment.SPOTIFY_ENCRYPTION_KEY) {
+    context.addIssue({
+      code: 'custom',
+      path: ['SPOTIFY_ENCRYPTION_KEY'],
+      message: 'SPOTIFY_ENCRYPTION_KEY is required in production (at least 32 characters)',
+    });
+  }
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

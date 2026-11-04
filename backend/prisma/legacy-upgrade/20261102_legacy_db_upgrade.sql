@@ -1,6 +1,7 @@
 -- Upgrades a database created by the legacy backend (raw-SQL schema) so the Prisma
 -- backend can run on it. Additive and idempotent: it only adds what is missing and
--- never drops or rewrites existing objects. Take a backup before running it.
+-- never drops existing objects; the one data change marks stored Spotify access tokens
+-- expired (see the end of the file). Take a backup before running it.
 --
 -- Fresh databases do not need this file: `npm run migrate` applies prisma/migrations.
 
@@ -68,5 +69,16 @@ CREATE TABLE IF NOT EXISTS listening_history (
     CONSTRAINT listening_history_pkey PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS idx_listening_history_user_listened ON listening_history (user_id, listened_at DESC);
+
+-- Older installs created spotify_oauth_states before return_origin existed; Prisma reads it on
+-- every OAuth start.
+ALTER TABLE spotify_oauth_states ADD COLUMN IF NOT EXISTS return_origin VARCHAR(2048);
+
+-- The legacy backend wrote these timestamp-without-time-zone columns in server local time, while
+-- Prisma reads them as UTC, so a legacy token can look valid for hours after it expired. Mark the
+-- stored access tokens expired so each is refreshed (with its unchanged refresh token) on first
+-- use. Safe to run again: it only costs one extra refresh.
+UPDATE spotify_device_auth SET token_expires_at = TIMESTAMP '1970-01-01 00:00:00';
+UPDATE spotify_auth SET token_expires_at = TIMESTAMP '1970-01-01 00:00:00';
 
 COMMIT;

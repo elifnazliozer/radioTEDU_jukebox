@@ -21,18 +21,19 @@ export class BullMqJobQueue implements JobQueue {
   private queue: Queue<JobPayload> | undefined;
   private worker: Worker<JobPayload> | undefined;
   private readonly redisClient: ReturnType<typeof createClient>;
-  private readonly started: Promise<void>;
 
   constructor(redisUrl: string, processor: JobProcessor) {
     this.redisClient = createClient({
       url: redisUrl,
       socket: {
         connectTimeout: 5_000,
-        reconnectStrategy: (retries) => (retries < 3 ? Math.min(250 * (retries + 1), 1_000) : false),
+        // Keep retrying (capped backoff) so a Redis/Memurai restart does not leave jobs down until
+        // the backend itself is restarted.
+        reconnectStrategy: (retries) => Math.min(500 * (retries + 1), 10_000),
       },
     });
     this.redisClient.on('error', (error: Error) => logger.error({ err: error }, 'BullMQ Redis connection error'));
-    this.started = this.start(processor).catch(async (error: unknown) => {
+    void this.start(processor).catch(async (error: unknown) => {
       logger.error({ err: error }, 'Background jobs are disabled');
       await this.close().catch(() => undefined);
     });
@@ -93,7 +94,7 @@ export class BullMqJobQueue implements JobQueue {
   }
 
   async readinessCheck() {
-    await this.started;
+    // Not awaiting startup: with Redis down it keeps reconnecting and would never settle.
     const queue = this.requireQueue();
     if (!this.worker) throw new ServiceUnavailableError('Background jobs are unavailable', 'JOBS_UNAVAILABLE');
     await queue.getJobCounts('waiting', 'active', 'failed');
@@ -105,6 +106,8 @@ export class BullMqJobQueue implements JobQueue {
     await this.queue?.close();
     this.worker = undefined;
     this.queue = undefined;
-    if (this.redisClient.isOpen) await this.redisClient.quit();
+    // A client still reconnecting cannot quit gracefully; drop it instead.
+    if (this.redisClient.isReady) await this.redisClient.quit();
+    else if (this.redisClient.isOpen) this.redisClient.destroy();
   }
 }

@@ -27,13 +27,18 @@ export function normalizePublicBasePath(baseUrl?: string) {
 
 export function resolveWebRuntimeConfig(input: WebRuntimeConfigInput): WebRuntimeConfig {
   const publicBasePath = normalizePublicBasePath(input.baseUrl);
-  const apiOrigin = input.apiOriginOverride?.trim()
+  const override = input.apiOriginOverride?.trim();
+  const apiOrigin = override
     || (input.isDev
       ? `${input.windowProtocol}//${input.windowHostname}:3000`
       : input.windowOrigin);
+  // In production the API is called below the public base path (/jukebox/api/v1, which the proxy
+  // forwards to the backend's /api/v1): the auth cookies are scoped to that path, so a call to the
+  // bare /api/v1 would go out without them.
+  const apiRoot = override || input.isDev ? apiOrigin : `${apiOrigin}${publicBasePath}`;
 
   return {
-    apiRoot: apiOrigin,
+    apiRoot,
     socketUrl: apiOrigin,
     socketPath: `${publicBasePath || ''}/socket.io`,
     publicBasePath,

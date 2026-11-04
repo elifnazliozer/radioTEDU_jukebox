@@ -93,7 +93,7 @@ class KioskApp {
     updateDebugOverlay() {
         if (!this.debugEl) return;
         this.debugEl.innerHTML = '<b>Debug (Press D to Toggle)</b><br>' +
-            this.logs.slice(0, 20).map(l => `<span style="color:${l.type === 'error' ? 'red' : 'inherit'}">[${l.time}] ${l.msg}</span>`).join('<br>');
+            this.logs.slice(0, 20).map(l => `<span style="color:${l.type === 'error' ? 'red' : 'inherit'}">[${this.escapeHtml(l.time)}] ${this.escapeHtml(l.msg)}</span>`).join('<br>');
     }
 
     getSpotifyDeviceAuthSetupStateStorageKey() {
@@ -590,7 +590,7 @@ class KioskApp {
     // ===== QR Code =====
     generateQRCode() {
         const qrContainer = document.getElementById('qrCode');
-        const qrLink = CONFIG.QR_LINK_FORMAT.replace('{DEVICE_CODE}', CONFIG.DEVICE_CODE);
+        const qrLink = CONFIG.QR_LINK_FORMAT.replace('{DEVICE_CODE}', encodeURIComponent(CONFIG.DEVICE_CODE));
 
         this.log(`🔗 QR Linki: ${qrLink}`);
 
@@ -1268,9 +1268,39 @@ class KioskApp {
             // Notify server we finished
             this.stopPlayback();
 
+            // The early (80%) request for this track failed; let the end-of-track request through.
+            if (this.pendingAutoplayRetryFor) {
+                this.pendingAutoplayRetryFor = null;
+                this.autoplayTriggered = false;
+            }
             // Trigger autoplay immediately instead of waiting for 80% rule
             this.triggerAutoplay();
         }
+    }
+
+    // Asks the backend to queue an autoplay track. Resolves true when one was queued; a rejected
+    // request (rate limit, queue not empty, Spotify unavailable) or a network error resolves false.
+    requestAutoplay() {
+        return fetch(`${CONFIG.API_URL}/api/v1/jukebox/autoplay/trigger`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                device_id: this.device.id,
+                device_pwd: this.getDevicePasswordForApi(),
+            })
+        }).then(async (r) => {
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                this.log(`⚠️ Otomatik şarkı alınamadı (${r.status}): ${d.message || d.error || ''}`, 'error');
+                return false;
+            }
+            // The queue_updated broadcast that follows starts playback.
+            this.log(`🤖 Otomatik eklendi: ${d.data?.song_title || 'Şarkı'}`);
+            return true;
+        }).catch((e) => {
+            console.error(e);
+            return false;
+        });
     }
 
     triggerAutoplay() {
@@ -1279,22 +1309,17 @@ class KioskApp {
         this.autoplayTriggered = true;
         this.log('🤖 Autoplay tetikleniyor...');
 
-        fetch(`${CONFIG.API_URL}/api/v1/jukebox/autoplay/trigger`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                device_id: this.device.id,
-                device_pwd: this.getDevicePasswordForApi(),
-            })
-        }).then(r => r.json())
-            .then(d => {
-                this.log(`🤖 Otomatik eklendi: ${d.data?.song_title || 'Şarkı'}`);
-                // Resulting queue_updated broadcast will trigger playNext/checkNext
-            })
-            .catch(e => {
-                console.error(e);
-                this.autoplayTriggered = false; // Allow retry on failure
-            });
+        this.requestAutoplay().then((queued) => {
+            if (queued) return;
+            this.autoplayTriggered = false;
+            // Nothing is playing, so try again shortly instead of staying silent until someone
+            // adds a song.
+            clearTimeout(this.autoplayRetryTimer);
+            this.autoplayRetryTimer = setTimeout(() => {
+                const queueEmpty = !this.queueData.queue || this.queueData.queue.length === 0;
+                if (!this.isPlaying && queueEmpty && !this.queueData.now_playing) this.triggerAutoplay();
+            }, 5000);
+        });
     }
 
     async skipUnsupportedSong(song, reason) {
@@ -1356,6 +1381,7 @@ class KioskApp {
 
             // Reset autoplay flag for new song
             this.autoplayTriggered = false;
+            this.pendingAutoplayRetryFor = null;
 
             if (playbackPlan.kind === 'spotify') {
                 if (!this.isSpotifyDeviceAuthConnected()) {
@@ -1614,16 +1640,12 @@ class KioskApp {
             this.autoplayTriggered = true;
 
             if (this.device) {
-                fetch(`${CONFIG.API_URL}/api/v1/jukebox/autoplay/trigger`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        device_id: this.device.id,
-                        device_pwd: this.getDevicePasswordForApi(),
-                    })
-                }).then(r => r.json())
-                    .then(d => this.log(`🤖 Otomatik eklendi: ${d.data?.song_title || 'Şarkı'}`))
-                    .catch(e => console.error(e));
+                // On failure, clear the flag only once this track has ended, so the end-of-track
+                // request still goes out (and this one is not repeated every progress tick).
+                const track = this.currentPlayingSong;
+                this.requestAutoplay().then((queued) => {
+                    if (!queued) this.pendingAutoplayRetryFor = track;
+                });
             }
         }
 
@@ -2013,10 +2035,14 @@ class KioskApp {
     }
 
     // ===== Utilities =====
+    // Safe for both element content and quoted attribute values.
     escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text || '';
-        return div.innerHTML;
+        return String(text ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 }
 

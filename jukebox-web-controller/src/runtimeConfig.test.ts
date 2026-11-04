@@ -19,7 +19,8 @@ describe('web runtime config', () => {
     });
   });
 
-  it('targets the canonical API origin and keeps the subdirectory for sockets', () => {
+  it('keeps API calls and sockets below the public base path in production', () => {
+    // Auth cookies are scoped to /jukebox, so the API must be reached at /jukebox/api/v1.
     expect(
       resolveWebRuntimeConfig({
         windowOrigin: 'https://radiotedu.com',
@@ -29,10 +30,23 @@ describe('web runtime config', () => {
         baseUrl: '/jukebox/',
       }),
     ).toEqual({
-      apiRoot: 'https://radiotedu.com',
+      apiRoot: 'https://radiotedu.com/jukebox',
       socketUrl: 'https://radiotedu.com',
       socketPath: '/jukebox/socket.io',
       publicBasePath: '/jukebox',
     });
+  });
+
+  it('uses an explicit API origin as given', () => {
+    expect(
+      resolveWebRuntimeConfig({
+        windowOrigin: 'https://radiotedu.com',
+        windowProtocol: 'https:',
+        windowHostname: 'radiotedu.com',
+        isDev: false,
+        baseUrl: '/jukebox/',
+        apiOriginOverride: 'http://192.168.1.20:3000',
+      }).apiRoot,
+    ).toBe('http://192.168.1.20:3000');
   });
 });

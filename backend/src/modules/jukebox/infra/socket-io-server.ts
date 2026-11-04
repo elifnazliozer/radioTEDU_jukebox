@@ -4,6 +4,8 @@ import { z } from 'zod';
 import type { Environment } from '../../../core/config/env.js';
 import { verifyAccessToken } from '../../../core/auth/auth.middleware.js';
 import type { AuthPrincipal } from '../../../core/auth/auth.types.js';
+import { ForbiddenError } from '../../../core/errors/app-error.js';
+import { logger } from '../../../core/logging/logger.js';
 import type { JukeboxService } from '../jukebox.service.js';
 import type { SocketIoJukeboxEvents } from './socket-io-jukebox-events.js';
 
@@ -90,7 +92,9 @@ export function attachJukeboxSocketServer(server: HttpServer, environment: Envir
       ? setInterval(() => {
         void jukebox.canReadQueue({ deviceId: identity.kiosk!.deviceId, isAdmin: false, kioskCredential: identity.kiosk!.credential })
           .then((valid) => { if (!valid) socket.disconnect(true); })
-          .catch(() => socket.disconnect(true));
+          // A server-side disconnect is never retried by the client, so only a credential that is
+          // actually invalid ends the connection; a transient DB error is checked again next minute.
+          .catch((err: unknown) => logger.warn({ err, deviceId: identity.kiosk!.deviceId }, 'Kiosk credential check failed'));
       }, 60_000)
       : null;
     socket.once('disconnect', () => {
@@ -142,7 +146,13 @@ export function attachJukeboxSocketServer(server: HttpServer, environment: Envir
       try {
         await jukebox.kioskHeartbeat({ deviceId: kiosk.deviceId, credential: kiosk.credential });
         events.kioskHeartbeat(kiosk.deviceId, parsed.data.timestamp);
-      } catch { socket.disconnect(true); }
+      } catch (err) {
+        if (err instanceof ForbiddenError) {
+          socket.disconnect(true);
+          return;
+        }
+        logger.warn({ err, deviceId: kiosk.deviceId }, 'Kiosk heartbeat failed');
+      }
     });
   });
   return io;

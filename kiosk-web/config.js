@@ -19,12 +19,16 @@ const getDeviceCode = () => {
         const cleanUrl = `${window.location.pathname}${urlParams.toString() ? `?${urlParams}` : ''}${window.location.hash || ''}`;
         window.history?.replaceState?.({}, '', cleanUrl);
     }
+    // Device codes are short letters/digits (backend limit: 20); anything else is ignored so a
+    // crafted link cannot plant markup in storage or the page.
+    const isDeviceCode = (value) => /^[A-Za-z0-9_-]{1,20}$/.test(value || '');
     const codeFromURL = urlParams.get('code');
-    if (codeFromURL) {
+    if (isDeviceCode(codeFromURL)) {
         localStorage.setItem('device_code', codeFromURL);
         return codeFromURL;
     }
-    return localStorage.getItem('device_code') || '';
+    const stored = localStorage.getItem('device_code');
+    return isDeviceCode(stored) ? stored : '';
 };
 
 const CONFIG = {

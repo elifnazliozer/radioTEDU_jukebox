@@ -53,10 +53,13 @@ export function createApp(apiRouter: Router, environment: Environment, readiness
     allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-transport', 'x-guest-fingerprint', 'x-kiosk-credential'],
   }));
   app.use(express.json({ limit: '1mb' }));
+  // Per client IP, so it must leave room for many phones behind one campus NAT: each open
+  // controller and kiosk polls the queue every few seconds. Same ceiling as the legacy backend;
+  // the abuse-prone routes (sign-in, writes, autoplay) keep their own tighter limits.
   app.use(
     rateLimit({
       windowMs: 60_000,
-      limit: 120,
+      limit: 500,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
       handler: (_req, _res, next) => {

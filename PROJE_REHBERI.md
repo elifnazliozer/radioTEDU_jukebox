@@ -588,7 +588,7 @@ Hepsi `src/core/config/env.ts` içinde doğrulanır. `.env` dosyasında `KEY=` g
 | `FFPROBE_PATH` | | `ffprobe` programının yolu |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | | Spotify uygulama bilgileri. Admin panelinden de girilebilir; veritabanındaki değer önceliklidir. |
 | `SPOTIFY_REDIRECT_URI` | | OAuth dönüş adresi (production'da https olmalı) |
-| `SPOTIFY_ENCRYPTION_KEY` | | Spotify sırlarını şifreleme anahtarı (en az 32 karakter) |
+| `SPOTIFY_ENCRYPTION_KEY` | production'da ✔ | Spotify sırlarını şifreleme anahtarı (en az 32 karakter). Production'da yoksa backend başlamaz. |
 | `QR_REWARD_SIGNING_SECRET` | | QR ödül kodlarının imza anahtarı (yoksa `JWT_SECRET` kullanılır) |
 | `RADIO_STREAM_URL` | | `/radio/status` uç noktasının döndüğü yayın adresi |
 | `RADIO_HISTORY_SOURCES` | | `[{"channelId":"...","metadataUrl":"..."}]` biçiminde JSON. Boşsa çalan şarkı takibi kapalıdır. |
@@ -1018,7 +1018,13 @@ Canlı sistem bir Windows sunucuda çalışır:
 - **Yönlendirme:** IIS kuralları `C:/inetpub/wwwroot/web.config` içindedir. API isteklerinde `/jukebox` öneki silinir. Socket.IO isteklerinde önek korunur (`JUKEBOX_SUBDIR_SOCKET_PROXY` kuralı).
 - **Loglar:** `C:/ProgramData/RadioTEDU/jukebox/logs` klasöründedir.
 
-**Güncelleme adımları** (ayrıntı: `backend/Windows-Deployment.md`):
+**Güncelleme adımları.** Eski backend'den ilk geçiş için güncel ve eksiksiz liste `backend/Windows-Deployment.md` içindedir. Aşağıdakilerin ötesinde o liste şunları da içerir:
+- `/api/v1/auth/web/*` ve `/api/v1/economy/*` adreslerini hangi uygulamanın karşıladığının kontrolü
+- production'da zorunlu `SPOTIFY_ENCRYPTION_KEY`
+- kontrol panelinin `VITE_APP_BASE_PATH=/jukebox/` ile derlenip IIS klasörüne kopyalanması
+- canlı veritabanında şema karşılaştırması
+
+Özetle:
 
 1. Veritabanı yedeği alın:
    ```bash
@@ -1038,9 +1044,11 @@ Canlı sistem bir Windows sunucuda çalışır:
    npm ci
    npm run build
    ```
-4. Kontrol paneli değiştiyse onu da derleyin. Kontrol paneli değişikliği `npm run build` çalıştırılmadan canlıya yansımaz:
-   ```bash
+4. Kontrol paneli değiştiyse onu da derleyin. Canlıda panel backend'den değil, IIS'in `/jukebox/` klasöründen sunulur. Bu yüzden `/jukebox/` yoluyla derlenip `dist/` içeriği o klasöre kopyalanmalıdır:
+   ```powershell
    cd jukebox-web-controller
+   $env:VITE_APP_BASE_PATH = '/jukebox/'
+   $env:VITE_PUBLIC_BASE_PATH = '/jukebox'
    npm ci
    npm run build
    ```
@@ -1127,9 +1135,9 @@ Bu liste doküman yazılırken kodda görülenlerdir. Önem sırasına göre:
    - **Dikkat:** Bu migration'ı satır silinmeden önce `prisma migrate` ile uygulamış bir veritabanı varsa, sağlama toplamı (checksum) değiştiği için Prisma uyarı verir. Canlı ve yerel veritabanları `db:upgrade-legacy` ile yükseltildiği için etkilenmez.
 2. **Git geçmişinde veritabanı parolası.** `docs/guvenlik-taramasi-2026-11-02.md` (B1) bir veritabanı parolasının eski bir dokümanda bulunduğunu, dosyadan silindiğini ama git geçmişinde kaldığını yazıyor. Parolanın değiştirilmesi gerekir.
 3. **Mobil token'lar düz metin.** Token'lar AsyncStorage'da tutuluyor. `react-native-keychain` önerilmiş ama yapılmamış.
-4. **Kiosk API adresi IIS'e bağımlı.** Kiosk canlıda API'yi `/jukebox/api/v1/...` adresinden çağırıyor, backend ise API'yi sadece `/api/v1` altında sunuyor. Bu, IIS'in `/jukebox` önekini silmesi sayesinde çalışıyor. Benzer şekilde refresh çerezinin yolu `/jukebox/api/v1/auth`. IIS kuralları değişirse bunlar bozulur.
+4. **API adresi IIS'e bağımlı.** Kiosk, mobil ve kontrol paneli canlıda API'yi `/jukebox/api/v1/...` adresinden çağırıyor; backend ise API'yi sadece `/api/v1` altında sunuyor. Bu, IIS'in `/jukebox` önekini silmesi sayesinde çalışıyor. Oturum çerezleri `/jukebox` yoluna bağlı olduğu için önekli adres şart: kontrol paneli 2026-11-04'e kadar `/api/v1` adresini çağırıyordu, bu yüzden çerezler gönderilmiyordu (düzeltildi). IIS kuralları değişirse bunlar bozulur.
 5. **Docker eksik.** Compose dosyası migration çalıştırmıyor ve kiosk/kontrol paneli dosyalarını içermiyor.
-6. **`.env.example` eksik veya farklı.** `TRUST_PROXY_HOPS` değişkeni örnekte yok. Postgres portu örnekte `5433`, compose'da `5434`.
+6. **`.env.example` (düzeltildi, 2026-11-04).** `TRUST_PROXY_HOPS` eklendi, Postgres ve Redis portları compose dosyasıyla eşitlendi.
 7. **Adminler sırayı oturumsuz okuyamaz.** `GET /jukebox/queue/:id` ve Socket.IO `join_device` için adminlerin de cihaza bağlanmış olması gerekir. Bu bilinçli bir tercih.
 8. **Kullanılmayan alanlar ve kodlar:**
    - Sonuç vermeyen alanlar ve tablolar:

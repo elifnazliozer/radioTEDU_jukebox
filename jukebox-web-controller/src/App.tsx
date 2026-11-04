@@ -45,8 +45,8 @@ const runtimeConfig = resolveWebRuntimeConfig({
   windowProtocol: window.location.protocol,
   windowHostname: window.location.hostname,
   isDev: import.meta.env.DEV,
-  // Static assets and Socket.IO keep their configured proxy base path. HTTP API
-  // calls use the canonical /api/v1 origin.
+  // API calls and Socket.IO both go through the proxy base path (/jukebox), where the auth
+  // cookies are scoped.
   baseUrl: import.meta.env.DEV ? '/' : (import.meta.env.VITE_PUBLIC_BASE_PATH || '/jukebox/'),
   apiOriginOverride: import.meta.env.VITE_API_ORIGIN,
 });

@@ -18,9 +18,11 @@ function shutdown(signal: NodeJS.Signals) {
   isShuttingDown = true;
   logger.info({ signal }, 'Shutting down backend server');
 
-  server.close((serverError) => {
+  // Socket.IO first: it disconnects the open WebSockets and then closes the HTTP server, which would
+  // otherwise wait for those long-lived connections and never call back.
+  socketServer.close((serverError) => {
     void composition.stopBackgroundTasks()
-      .then(() => Promise.all([new Promise<void>((resolve) => socketServer.close(() => resolve())), composition.prisma.$disconnect(), composition.jobs.close()]))
+      .then(() => Promise.all([composition.prisma.$disconnect(), composition.jobs.close()]))
       .then(() => {
         if (serverError) {
           logger.error({ err: serverError }, 'HTTP server shutdown failed');

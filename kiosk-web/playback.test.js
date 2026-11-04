@@ -2210,4 +2210,101 @@ describe('kiosk playback helpers', () => {
     expect(createSpotifyPlayer).not.toHaveBeenCalled();
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/api/v1/jukebox/kiosk/spotify-token'))).toBe(false);
   });
+  describe('autoplay requests that the backend rejects', () => {
+    const AUTOPLAY_URL = 'http://127.0.0.1:3000/api/v1/jukebox/autoplay/trigger';
+
+    async function createKioskWithAutoplayResponses(responses) {
+      const appSource = fs.readFileSync(path.resolve(__dirname, './app.js'), 'utf8');
+      const autoplayCalls = [];
+      const timers = [];
+      const element = () => ({ classList: { add: vi.fn(), remove: vi.fn() }, style: {}, textContent: '', innerHTML: '' });
+      const audioPlayer = { pause: vi.fn(), src: '', addEventListener: vi.fn(), play: vi.fn().mockResolvedValue(undefined), currentTime: 0, duration: 0 };
+      const documentStub = {
+        body: { appendChild: vi.fn() },
+        documentElement: {},
+        fullscreenElement: null,
+        addEventListener: vi.fn(),
+        createElement: vi.fn(() => ({ style: {}, appendChild: vi.fn(), querySelector: vi.fn() })),
+        getElementById: vi.fn((id) => {
+          if (id === 'audioPlayer') return audioPlayer;
+          if (id === 'waveformCanvas' || id === 'startupOverlay') return null;
+          return element();
+        }),
+        querySelector: vi.fn(() => null),
+      };
+      const localStorageStub = { getItem: vi.fn((key) => (key === 'device_pwd' ? 'secret' : null)), setItem: vi.fn(), removeItem: vi.fn() };
+      const imageStub = class { constructor() { this.style = {}; } };
+      const context = vm.createContext({
+        window: { location: { protocol: 'http:', hostname: '127.0.0.1', search: '' }, localStorage: localStorageStub, addEventListener: vi.fn(), Image: imageStub, KioskPlayback: playbackHelpers, KioskSpotifyPlayer: spotifyHelpers },
+        document: documentStub,
+        console: { ...console, log: vi.fn(), error: vi.fn() },
+        setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; },
+        clearTimeout: vi.fn(),
+        setInterval: vi.fn(),
+        clearInterval: vi.fn(),
+        localStorage: localStorageStub,
+        fetch: vi.fn((url) => {
+          if (String(url) !== AUTOPLAY_URL) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ success: true }) });
+          autoplayCalls.push(String(url));
+          const response = responses.shift() ?? { ok: true, status: 200, body: { data: { song_title: 'Next' } } };
+          return Promise.resolve({ ok: response.ok, status: response.status, json: () => Promise.resolve(response.body) });
+        }),
+        CONFIG: { DEVICE_CODE: 'KIOSK-1', API_URL: 'http://127.0.0.1:3000', WS_URL: 'http://127.0.0.1:3000', QR_LINK_FORMAT: 'http://127.0.0.1:5173/?code={DEVICE_CODE}', RECONNECT_INTERVAL: 5000, UI_UPDATE_INTERVAL: 100, SOCKET_EMIT_INTERVAL: 5000 },
+        io: vi.fn(() => ({ connected: true, on: vi.fn(), emit: vi.fn(), disconnect: vi.fn() })),
+        QRCode: undefined,
+        KioskPlayback: playbackHelpers,
+        KioskSpotifyPlayer: spotifyHelpers,
+        Image: imageStub,
+        module: { exports: {} },
+        exports: {},
+        require,
+      });
+      vm.runInContext(appSource, context);
+      const app = new context.KioskApp();
+      // Let the constructor's async init() settle before setting up the state under test.
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+      app.device = { id: 'device-1' };
+      app.queueData = { now_playing: null, queue: [] };
+      app.isPlaying = false;
+      app.stopPlayback = vi.fn();
+      timers.length = 0;
+      return { app, autoplayCalls, timers };
+    }
+
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const rateLimited = { ok: false, status: 429, body: { success: false, error: 'Too many requests', code: 'RATE_LIMITED' } };
+
+    it('retries a rejected request instead of staying silent with an empty queue', async () => {
+      const { app, autoplayCalls, timers } = await createKioskWithAutoplayResponses([rateLimited]);
+
+      app.triggerAutoplay();
+      await flush();
+
+      expect(autoplayCalls).toHaveLength(1);
+      expect(app.autoplayTriggered).toBe(false);
+      const retry = timers.find((timer) => timer.delay === 5000);
+      expect(retry).toBeTruthy();
+
+      retry.callback();
+      await flush();
+      expect(autoplayCalls).toHaveLength(2);
+    });
+
+    it('still asks at the end of a track when the early 80 percent request was rejected', async () => {
+      const { app, autoplayCalls } = await createKioskWithAutoplayResponses([rateLimited]);
+      app.currentPlayingSong = { song_id: 'song-1', title: 'Song', source_type: 'local' };
+      app.isPlaying = true;
+      app.playbackStartedAt = Date.now() - 90_000;
+      Object.assign(app.audioPlayer, { src: 'http://127.0.0.1:3000/uploads/songs/a.wav', paused: false, currentTime: 90, duration: 100 });
+
+      await app.updateProgress();
+      await flush();
+      expect(autoplayCalls).toHaveLength(1);
+
+      app.isPlaying = false;
+      app.playNextFromQueue();
+      await flush();
+      expect(autoplayCalls).toHaveLength(2);
+    });
+  });
 });

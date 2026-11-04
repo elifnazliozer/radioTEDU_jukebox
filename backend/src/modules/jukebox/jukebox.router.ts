@@ -16,9 +16,11 @@ export function createJukeboxRouter(service: JukeboxService, environment: Enviro
     legacyHeaders: false,
     keyGenerator: (req) => req.user?.userId ?? ipKeyGenerator(req.ip ?? 'unknown'),
   });
+  // A kiosk asks for autoplay when the queue runs dry and again near the end of each autoplay
+  // track; vote skips can do that several times a minute. A limit of 1 left kiosks silent.
   const autoplayLimit = rateLimit({
     windowMs: 60_000,
-    limit: 1,
+    limit: 10,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     keyGenerator: (req) => typeof req.body?.device_id === 'string' ? `autoplay:${req.body.device_id}` : ipKeyGenerator(req.ip ?? 'unknown'),
