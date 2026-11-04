@@ -52,7 +52,8 @@ const runtimeConfig = resolveWebRuntimeConfig({
 });
 
 const API_URL = runtimeConfig.apiRoot;
-// Sign-in and sign-up open the RadioTEDU account screen on radiotedu.com (same API and account).
+// Sign-up opens the RadioTEDU account screen on radiotedu.com (same API and account); member
+// sign-in happens in the jukebox itself (MemberLoginModal).
 const ACCOUNT_PAGE_URL = resolveAccountPageUrl(import.meta.env.VITE_ACCOUNT_PAGE_URL, import.meta.env.DEV);
 const openRadioTeduAccount = (mode: AccountMode) => {
   window.location.assign(buildAccountUrl({ accountPageUrl: ACCOUNT_PAGE_URL, mode, currentUrl: window.location.href }));
@@ -502,6 +503,109 @@ const LoginView = ({
     </div>
 
   </main>
+  );
+};
+
+interface MemberLoginModalProps {
+  onClose: () => void;
+  /** Signs in with the RadioTEDU account; resolves to an error message, or null on success. */
+  onSubmit: (email: string, password: string) => Promise<string | null>;
+  onCreateAccount: () => void;
+}
+
+// Member sign-in inside the jukebox (same RadioTEDU account and API), so the user never leaves the page.
+const MemberLoginModal = ({ onClose, onSubmit, onCreateAccount }: MemberLoginModalProps) => {
+  const { t } = useI18n();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const submit = async () => {
+    if (!email.trim() || !password) {
+      setError(t('toast.credentialsRequired'));
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    const failure = await onSubmit(email.trim(), password);
+    // On success the modal unmounts; only touch state when it stays open.
+    if (failure) {
+      setError(failure);
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-screen studio-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('login.memberLogin')}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section className="modal-card compact">
+        <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close')}>
+          <X size={16} />
+        </button>
+        <p className="eyebrow amber">{t('login.account')}</p>
+        <h2>{t('login.memberLogin')}</h2>
+        {error && (
+          <div className="modal-error-banner" role="alert">
+            <AlertCircle size={16} />
+            <span>{error}</span>
+          </div>
+        )}
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          <label>
+            {t('login.username')}
+            <input
+              className="arcade-input"
+              type="text"
+              inputMode="email"
+              autoComplete="username"
+              placeholder={t('login.emailPlaceholder')}
+              value={email}
+              autoFocus
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+          <label>
+            {t('login.password')}
+            <input
+              className="arcade-input"
+              type="password"
+              autoComplete="current-password"
+              placeholder="••••••"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+          <button type="submit" className="arcade-button primary" disabled={submitting}>
+            {submitting ? t('login.submitting') : t('login.submit')}
+          </button>
+          <button type="button" className="studio-link" onClick={onCreateAccount}>
+            {t('login.createAccount')}
+          </button>
+        </form>
+      </section>
+    </div>
   );
 };
 
@@ -1229,6 +1333,8 @@ function App() {
     leaderboardCloseTimerRef.current = window.setTimeout(finishLeaderboardClose, 400);
   };
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showMemberLogin, setShowMemberLogin] = useState(false);
+  const closeMemberLogin = useCallback(() => setShowMemberLogin(false), []);
 
   // Escape closes the topmost dialog: admin console, then leaderboard, then member sign-in.
   const closeTopDialogRef = useRef<() => boolean>(() => false);
@@ -1678,19 +1784,38 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [search, searchSongs]);
 
-  // Already signed in to RadioTEDU (here or on radiotedu.com): continue as that member without
-  // leaving the jukebox. Otherwise open the RadioTEDU account screen on the requested tab.
-  const openAccount = async (mode: AccountMode) => {
-    const member = await findSignedInMember();
-    if (!member) {
-      openRadioTeduAccount(mode);
-      return;
-    }
+  const continueAsMember = (member: AppUser) => {
     setUser(member);
     localStorage.setItem('user', JSON.stringify(member));
     setGuestName('');
     const currentCode = deviceRef.current?.device_code || deviceCode || deviceCodeInput;
     if (currentCode) void connectToDevice(currentCode);
+  };
+
+  // Already signed in to RadioTEDU (here or on radiotedu.com): continue as that member without
+  // leaving the jukebox. Otherwise sign in right here; only sign-up goes to the account screen.
+  const openAccount = async (mode: AccountMode) => {
+    const member = await findSignedInMember();
+    if (member) {
+      continueAsMember(member);
+      return;
+    }
+    if (mode === 'giris') setShowMemberLogin(true);
+    else openRadioTeduAccount(mode);
+  };
+
+  const handleMemberLogin = async (email: string, password: string): Promise<string | null> => {
+    try {
+      const res = await axios.post<{ data: { user: AppUser } }>(`${API_URL}/api/v1/auth/login`, { email, password });
+      setShowMemberLogin(false);
+      continueAsMember(res.data.data.user);
+      return null;
+    } catch (error) {
+      const status = isAxiosError(error) ? error.response?.status : undefined;
+      if (status === 429) return tr('toast.loginRateLimited');
+      if (status === 400 || status === 401) return tr('toast.loginCheck');
+      return getErrorMessage(error, tr('toast.loginCheck'));
+    }
   };
 
   const addToQueue = async (song: Song) => {
@@ -1811,6 +1936,14 @@ function App() {
           onPeriodChange={(period) => void fetchLeaderboard(period)}
           onClose={closeLeaderboard}
           onExited={finishLeaderboardClose}
+        />
+      )}
+
+      {showMemberLogin && (
+        <MemberLoginModal
+          onClose={closeMemberLogin}
+          onSubmit={handleMemberLogin}
+          onCreateAccount={() => openRadioTeduAccount('kayit')}
         />
       )}
 

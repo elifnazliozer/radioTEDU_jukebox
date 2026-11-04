@@ -68,30 +68,24 @@ test('kiosk QR joins a guest, enforces the guest queue limit, and lets a member 
     (response) => response.url().endsWith('/api/v1/jukebox/queue') && response.request().method() === 'POST',
   );
   await controllerPage.locator('.search-result').filter({ hasText: 'E2E Song Beta' }).click();
-  // Members sign in on the RadioTEDU account page; stand in for it with a stub page.
-  await controllerPage.route('**/profilim/**', (route) => route.fulfill({
-    contentType: 'text/html',
-    body: '<!doctype html><title>RadioTEDU hesap</title><h1>RadioTEDU hesap</h1>',
-  }));
   const guestQueueResult = await guestQueueResponse;
   const guestQueueBody = await guestQueueResult.json();
   expect(guestQueueResult.request().postDataJSON()).toMatchObject({ song_id: beta.id });
   expect(guestQueueBody).toMatchObject({ code: 'GUEST_LIMIT_REACHED' });
   expect(guestQueueResult.status()).toBe(403);
 
-  // The guest limit sends the user to the account page's sign-in tab, with a way back.
-  await controllerPage.waitForURL((url) => url.pathname === '/profilim/' && url.searchParams.get('hesap') === 'giris');
-  const returnTo = new URL(controllerPage.url()).searchParams.get('return_to');
-  expect(returnTo).toContain('code=E2E-ROOM');
-  expect(returnTo).toContain('hesap_donus=1');
-
-  // Sign in the way the account page does (same API, cookie session), then come back.
-  const login = await controllerPage.request.post(`${backendUrl}/api/v1/auth/login`, {
-    headers: { 'x-auth-transport': 'cookie' },
-    data: { email: 'e2e-member@radiotedu.com', password: 'e2e-member-password' },
-  });
+  // The guest limit opens member sign-in inside the jukebox; the user never leaves the page.
+  const signIn = controllerPage.getByRole('dialog').filter({ has: controllerPage.locator('input[type="password"]') });
+  await expect(signIn).toBeVisible();
+  await signIn.locator('input[autocomplete="username"]').fill('e2e-member@radiotedu.com');
+  await signIn.locator('input[type="password"]').fill('e2e-member-password');
+  const loginResponse = controllerPage.waitForResponse(
+    (response) => response.url().endsWith('/api/v1/auth/login') && response.request().method() === 'POST',
+  );
+  await signIn.locator('button[type="submit"]').click();
+  const login = await loginResponse;
   expect(login.ok(), `Member login returned ${login.status()}: ${await login.text()}`).toBeTruthy();
-  await controllerPage.goto(returnTo!);
+  await expect(signIn).toBeHidden();
   await expect(controllerPage.locator('.device-card')).toContainText('E2E-ROOM');
 
   await searchForSong(controllerPage, 'E2E Song Beta');

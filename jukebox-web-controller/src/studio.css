@@ -4,6 +4,7 @@
  * heavy uppercase Albert Sans headlines, mono section labels and sharp 2px corners.
  */
 .studio,
+.studio-modal,
 .studio-admin {
   --s-ink: #0b0b0c;
   --s-panel: #111113;

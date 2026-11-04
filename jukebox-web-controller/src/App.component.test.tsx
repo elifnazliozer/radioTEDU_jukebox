@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -120,6 +120,55 @@ describe('jukebox controller RadioTEDU account sign-in', () => {
     const target = new URL(String(assign.mock.calls[0]?.[0]));
     expect(target.pathname).toBe('/profilim/');
     expect(target.searchParams.get('hesap')).toBe('kayit');
+    expect(localStorage.getItem('user')).toBeNull();
+  });
+
+  it('signs a member in inside the jukebox without leaving the page', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+    let loginBody: unknown;
+    server.use(
+      http.get(/\/api\/v1\/auth\/web\/session$/, () => HttpResponse.json({ success: false }, { status: 401 })),
+      http.post(/\/api\/v1\/auth\/login$/, async ({ request }) => {
+        loginBody = await request.json();
+        return HttpResponse.json({
+          success: true,
+          data: { user: { id: 'member-2', display_name: 'Elif Nazlı Özer', is_guest: false, role: 'user', total_songs_added: 0 }, expires_in: 900 },
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Üye girişi' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Üye girişi' });
+    await user.type(within(dialog).getByLabelText('Kullanıcı adı / e-posta'), 'elif@tedu.edu.tr');
+    await user.type(within(dialog).getByLabelText('Şifre'), 'gizli-sifre');
+    await user.click(within(dialog).getByRole('button', { name: 'Giriş yap' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Üye girişi' })).toBeNull());
+    expect(loginBody).toEqual({ email: 'elif@tedu.edu.tr', password: 'gizli-sifre' });
+    expect(JSON.parse(localStorage.getItem('user') || 'null')).toMatchObject({ id: 'member-2', is_guest: false });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sign-in dialog open with a message when the password is wrong', async () => {
+    server.use(
+      http.get(/\/api\/v1\/auth\/web\/session$/, () => HttpResponse.json({ success: false }, { status: 401 })),
+      http.post(/\/api\/v1\/auth\/login$/, () => HttpResponse.json(
+        { success: false, error: 'Invalid credentials', code: 'INVALID_CREDENTIALS' },
+        { status: 401 },
+      )),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Üye girişi' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Üye girişi' });
+    await user.type(within(dialog).getByLabelText('Kullanıcı adı / e-posta'), 'elif@tedu.edu.tr');
+    await user.type(within(dialog).getByLabelText('Şifre'), 'yanlis');
+    await user.click(within(dialog).getByRole('button', { name: 'Giriş yap' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Giriş yapılamadı. Bilgilerinizi kontrol edin.');
     expect(localStorage.getItem('user')).toBeNull();
   });
 });
