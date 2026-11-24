@@ -16,3 +16,8 @@ reason = "glob AbortSignal bypass; only reached through testcontainers/archiver 
 id = "GHSA-gcqx-w48m-w2h4"
 ignoreUntil = 2027-02-01
 reason = "deepmerge prototype poisoning; only used by the React Native CLI config loader on local project config at build time. Fix requires a react-native CLI major upgrade."
+
+[[IgnoredVulns]]
+id = "GHSA-6jcc-5g8w-32mx"
+ignoreUntil = 2027-02-01
+reason = "i18next deepExtend DoS (moderate); only the mobile app uses i18next and it merges bundled, developer-authored translation resources, never user input. Fix needs a 23 -> 26 major upgrade (with react-i18next), to be done as a separate change."
