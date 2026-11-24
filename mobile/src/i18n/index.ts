@@ -55,8 +55,6 @@ i18n.use(initReactI18next).init({
   fallbackLng: 'en',
   supportedLngs: SUPPORTED_LANGUAGES as unknown as string[],
   interpolation: {escapeValue: false},
-  // RN's Hermes lacks full Intl.PluralRules; v3 JSON keeps plurals simple.
-  compatibilityJSON: 'v3',
   returnNull: false,
 });
 
