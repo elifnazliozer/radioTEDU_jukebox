@@ -3,6 +3,7 @@ import type { LyricsProvider } from '../../integrations/spotify/ports/lyrics-pro
 import type { CatalogModerationSnapshot, CatalogRepository, ContentFilterSettings } from '../ports/catalog.repository.js';
 import { CatalogBlocklistPolicy, CatalogKeywordPolicy, SpotifyExplicitPolicy } from './moderation-policy.js';
 import { checkProfanityText } from './profanity.js';
+import type { LyricsProfanityClassifier } from './laya-classifier.js';
 
 export interface ContentFilterDecision {
   allowed: boolean;
@@ -38,6 +39,7 @@ export class CatalogContentFilter {
   constructor(
     private readonly repository: Pick<CatalogRepository, 'loadModerationSnapshot' | 'loadContentFilterSettings'>,
     private readonly lyrics?: LyricsProvider,
+    private readonly classifier?: LyricsProfanityClassifier,
   ) {}
 
   async evaluate(tracks: SpotifyTrack[], options: { includeLyrics: boolean }): Promise<ContentFilterDecision[]> {
@@ -72,10 +74,21 @@ export class CatalogContentFilter {
     try {
       const lyrics = await this.lyrics!.getLyrics({ title: track.title, artist: track.artist });
       if (lyrics && (lyrics.plainLyrics || lyrics.lines.length > 0)) {
-        const check = checkProfanityText(lyrics.plainLyrics || lyrics.lines.map((line) => line.text).join('\n'), keywords);
-        return check.isProfane
-          ? { allowed: false, reason: `Şarkı sözlerinde uygunsuz/küfürlü içerik tespit edildi (${check.matchedWord || 'Yasaklı içerik'})` }
-          : { allowed: true };
+        const text = lyrics.plainLyrics || lyrics.lines.map((line) => line.text).join('\n');
+        // The keyword filter is exact, so a hit blocks without asking the model.
+        const check = checkProfanityText(text, keywords);
+        if (check.isProfane) {
+          // The reason is shown to every user, so it must not repeat the profane word that matched.
+          return { allowed: false, reason: 'Şarkı sözlerinde uygunsuz/küfürlü içerik tespit edildi' };
+        }
+        // The model catches songs that are vulgar overall without a listed word. If it is down or
+        // times out the keyword result above stands, so the filter never fails open because of it.
+        const verdict = await this.classifier?.classify(text.split(/\r?\n/));
+        if (verdict?.blocked) {
+          const percent = Math.round(verdict.ratio * 100);
+          return { allowed: false, reason: `Şarkı sözlerinin %${percent}'i yapay zekâ modeli tarafından uygunsuz bulundu (${verdict.flagged}/${verdict.total} bölüm)` };
+        }
+        return { allowed: true };
       }
     } catch { /* Lyrics lookups failing fall through to the unverified-track rule. */ }
     if (settings.block_unverified_obscure_tracks && typeof track.popularity === 'number' && track.popularity < settings.min_popularity_without_lyrics) {

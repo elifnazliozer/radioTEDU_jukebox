@@ -2,6 +2,7 @@ import type { SpotifyCatalogProvider, SpotifyTrack } from '../integrations/spoti
 import type { LyricsProvider } from '../integrations/spotify/ports/lyrics-provider.port.js';
 import type { CatalogRepository, CatalogTrackSearch } from './ports/catalog.repository.js';
 import { CatalogContentFilter, type ContentFilterDecision } from './moderation/content-filter.js';
+import type { LyricsProfanityClassifier } from './moderation/laya-classifier.js';
 import { toLocalCatalogDto, toSpotifyCatalogDto } from './catalog.dto.js';
 
 export const LOCAL_CATALOG_PAGE_SIZE = 20;
@@ -42,8 +43,8 @@ export async function collectFilteredSpotifyTracks(params: {
 export class CatalogService {
   private readonly contentFilter: CatalogContentFilter;
 
-  constructor(private readonly repository: CatalogRepository, private readonly spotify: SpotifyCatalogProvider & CatalogTrackSearch, lyrics?: LyricsProvider) {
-    this.contentFilter = new CatalogContentFilter(repository, lyrics);
+  constructor(private readonly repository: CatalogRepository, private readonly spotify: SpotifyCatalogProvider & CatalogTrackSearch, lyrics?: LyricsProvider, lyricsClassifier?: LyricsProfanityClassifier) {
+    this.contentFilter = new CatalogContentFilter(repository, lyrics, lyricsClassifier);
   }
 
   async listSongs(input: { search?: string; page: number }) {

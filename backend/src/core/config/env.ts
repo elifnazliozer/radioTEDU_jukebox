@@ -25,6 +25,15 @@ const environmentSchema = z.object({
   SPOTIFY_CLIENT_SECRET: z.string().trim().optional(),
   SPOTIFY_REDIRECT_URI: z.string().url().optional(),
   SPOTIFY_ENCRYPTION_KEY: z.string().min(32).optional(),
+  // Optional Laya (laya-serve) lyrics classifier. Unset LAYA_URL keeps the keyword-only lyrics filter.
+  LAYA_URL: z.string().url().optional(),
+  LAYA_API_KEY: z.string().trim().optional(),
+  LAYA_MODEL: z.string().trim().min(1).default('multilingual'),
+  LAYA_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+  // A lyric chunk counts as profane at this model probability or higher.
+  LAYA_CHUNK_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
+  // A song is blocked when the share of profane chunks is strictly above this (0.5 = "50% + 1").
+  LAYA_BLOCK_RATIO: z.coerce.number().min(0).max(1).default(0.5),
   // Reverse proxies in front of the app (IIS). Express then takes the client IP from the last
   // X-Forwarded-For hops instead of the proxy address, so per-IP rate limits work. Legacy used 1.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),

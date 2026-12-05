@@ -9,6 +9,7 @@ import { PrismaModerationAdminRepository } from './infra/prisma-moderation-admin
 import { ModerationAdminService } from './moderation/moderation-admin.service.js';
 import { createModerationAdminRouter } from './moderation/moderation-admin.router.js';
 import { LrclibLyricsAdapter } from '../integrations/spotify/infra/lrclib-lyrics.adapter.js';
+import { LayaProfanityClassifier } from './moderation/laya-classifier.js';
 import { PrismaCatalogAdminRepository } from './infra/prisma-catalog-admin.repository.js';
 import { createCatalogAdminRouter } from './catalog-admin.router.js';
 import { PrismaCatalogAssetsRepository } from './infra/prisma-catalog-assets.repository.js';
@@ -24,7 +25,16 @@ export function createCatalogModule(client: PrismaClient, environment: Environme
   const spotifyConfig = new PrismaSpotifyConfigRepository(client, environment);
   const spotify = new SpotifyWebApiAdapter(spotifyConfig);
   const lyrics = new LrclibLyricsAdapter();
-  const service = new CatalogService(repository, spotify, lyrics);
+  // Optional: without LAYA_URL the lyrics filter uses only the keyword rules.
+  const lyricsClassifier = environment.LAYA_URL ? new LayaProfanityClassifier({
+    baseUrl: environment.LAYA_URL,
+    apiKey: environment.LAYA_API_KEY,
+    model: environment.LAYA_MODEL,
+    timeoutMs: environment.LAYA_TIMEOUT_MS,
+    chunkThreshold: environment.LAYA_CHUNK_THRESHOLD,
+    blockRatio: environment.LAYA_BLOCK_RATIO,
+  }) : undefined;
+  const service = new CatalogService(repository, spotify, lyrics, lyricsClassifier);
   const moderationService = new ModerationAdminService(new PrismaModerationAdminRepository(client), lyrics);
   const adminRepository = new PrismaCatalogAdminRepository(client);
   const assets = new CatalogAssetsService(new PrismaCatalogAssetsRepository(client), storage, spotify, new FfprobeAudioProbe(environment.FFPROBE_PATH), cryptoIdGenerator);

@@ -42,7 +42,9 @@ const BUILTIN_PROFANITY_PATTERNS: Array<{ regex: RegExp; label: string }> = [
   { regex: /\bsikik\w*/i, label: 'sikik' },
   { regex: /\bsokuk\w*/i, label: 'sokuk' },
   { regex: /\byav[sş]ak\w*/i, label: 'yavsak' },
-  { regex: /\bpic(?!nik|ap|asso|anto|up)\w*/i, label: 'pic' },
+  // Turkish "piç" written without the cedilla. A bare `pic\w*` also hit "picture", "pick" and "pickup",
+  // so only the Turkish inflections are listed; the cedilla spelling is checked on the raw text below.
+  { regex: /\bpic(?:ler\w*|lik\w*|lig\w*| kurusu)\b/i, label: 'pic' },
   { regex: /\bpez?even[kg]\w*/i, label: 'pezevenk' },
   { regex: /\b[kg]avat\w*/i, label: 'gavat' },
   { regex: /\bibne\w*/i, label: 'ibne' },
@@ -82,6 +84,8 @@ export function checkProfanityText(rawText: string, customBlacklist: string[] = 
   for (const pattern of BUILTIN_PROFANITY_PATTERNS) {
     if (pattern.regex.test(normalized)) return { isProfane: true, matchedWord: pattern.label };
   }
+  // "piç" with its cedilla can only be the Turkish insult; once normalized it is indistinguishable from "pic".
+  if (/(?<![\p{L}\p{N}])piç/u.test(rawText.toLocaleLowerCase('tr-TR'))) return { isProfane: true, matchedWord: 'piç' };
   // A standalone vulgar "sik" spelled with a dotted i in the original text (not "sık"/"sıkı").
   if (/\b(sik|siki|sike|sikler|sikecem|sikerim)\b/i.test(rawText.toLowerCase())) return { isProfane: true, matchedWord: 'sik' };
   return { isProfane: false };
