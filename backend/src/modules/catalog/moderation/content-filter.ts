@@ -1,5 +1,5 @@
 import type { SpotifyTrack } from '../../integrations/spotify/ports/spotify-catalog.port.js';
-import type { LyricsProvider } from '../../integrations/spotify/ports/lyrics-provider.port.js';
+import type { LyricsLookupOutcome, LyricsProvider, LyricsStatusProvider } from '../../integrations/spotify/ports/lyrics-provider.port.js';
 import type { CatalogModerationSnapshot, CatalogRepository, ContentFilterSettings } from '../ports/catalog.repository.js';
 import { CatalogBlocklistPolicy, CatalogKeywordPolicy, SpotifyExplicitPolicy } from './moderation-policy.js';
 import { checkProfanityText } from './profanity.js';
@@ -71,8 +71,11 @@ export class CatalogContentFilter {
 
   private async lyricsDecision(track: SpotifyTrack, settings: ContentFilterSettings, keywords: string[]): Promise<ContentFilterDecision> {
     if (!settings.lyrics_filter_enabled) return { allowed: true };
+    let outage: boolean;
     try {
-      const lyrics = await this.lyrics!.getLyrics({ title: track.title, artist: track.artist });
+      const outcome = await this.lookupLyrics(track);
+      const lyrics = outcome.lyrics;
+      outage = outcome.unavailable;
       if (lyrics && (lyrics.plainLyrics || lyrics.lines.length > 0)) {
         const text = lyrics.plainLyrics || lyrics.lines.map((line) => line.text).join('\n');
         // The keyword filter is exact, so a hit blocks without asking the model.
@@ -90,10 +93,25 @@ export class CatalogContentFilter {
         }
         return { allowed: true };
       }
-    } catch { /* Lyrics lookups failing fall through to the unverified-track rule. */ }
-    if (settings.block_unverified_obscure_tracks && typeof track.popularity === 'number' && track.popularity < settings.min_popularity_without_lyrics) {
-      return { allowed: false, reason: `Şarkının sözleri doğrulanamadı ve popülaritesi eşik değerin altında (${track.popularity}/${settings.min_popularity_without_lyrics}) olduğu için eklenemedi` };
+    } catch { outage = true; }
+    // Without lyrics nothing can be checked, so such a song is not played. This also covers a lyrics
+    // service outage (the filter never fails open); only a lookup that really found nothing is cached.
+    if (settings.block_unverified_obscure_tracks) {
+      return {
+        allowed: false,
+        reason: outage
+          ? 'Şarkı sözleri servisine ulaşılamadığı için şarkı doğrulanamadı, lütfen biraz sonra tekrar deneyin'
+          : 'Şarkının sözleri bulunamadığı için eklenemedi',
+      };
     }
     return { allowed: true };
+  }
+
+  /** Uses the outage flag when the provider has one, so "no lyrics" and "lyrics service down" can be told apart. */
+  private async lookupLyrics(track: SpotifyTrack): Promise<LyricsLookupOutcome> {
+    const provider = this.lyrics as LyricsProvider & Partial<Pick<LyricsStatusProvider, 'getLyricsWithStatus'>>;
+    const lookup = { title: track.title, artist: track.artist };
+    if (typeof provider.getLyricsWithStatus === 'function') return provider.getLyricsWithStatus(lookup);
+    return { lyrics: await provider.getLyrics(lookup), unavailable: false };
   }
 }

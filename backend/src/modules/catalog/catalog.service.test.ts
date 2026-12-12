@@ -60,12 +60,12 @@ describe('CatalogService search and queue admission', () => {
     expect(result.items.every((item) => item.source_type === 'spotify' && !item.is_explicit)).toBe(true);
   });
 
-  it('rejects profane lyrics and unverified obscure tracks at queue time with the legacy reasons', async () => {
+  it('rejects profane lyrics and every track without lyrics at queue time, however popular', async () => {
     const lyrics = { getLyrics: vi.fn(async ({ title }: { title: string }) => title === 'Song 1' ? { synced: false, lines: [], plainLyrics: 'siktir git', title, artist: 'Artist' } : null) };
     const { service } = createService({ lyrics });
     await expect(service.checkSpotifyTrack(makeTrack(1))).resolves.toMatchObject({ allowed: false, reason: expect.stringContaining('uygunsuz/küfürlü') });
-    await expect(service.checkSpotifyTrack(makeTrack(2, { popularity: 3 }))).resolves.toMatchObject({ allowed: false, reason: expect.stringContaining('popülaritesi') });
-    await expect(service.checkSpotifyTrack(makeTrack(3, { popularity: 80 }))).resolves.toEqual({ allowed: true });
+    await expect(service.checkSpotifyTrack(makeTrack(2, { popularity: 3 }))).resolves.toMatchObject({ allowed: false, reason: expect.stringContaining('sözleri bulunamadı') });
+    await expect(service.checkSpotifyTrack(makeTrack(3, { popularity: 80 }))).resolves.toMatchObject({ allowed: false, reason: expect.stringContaining('sözleri bulunamadı') });
   });
 
   it('matches blocked keywords as whole words in titles', async () => {
